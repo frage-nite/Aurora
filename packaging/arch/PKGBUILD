@@ -1,0 +1,24 @@
+pkgname=aurora
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Cross-platform desktop music companion with 10 kinetic lyric styles and screen-border lighting"
+arch=('x86_64')
+url="https://github.com/aurora-desktop/aurora"
+license=('Apache-2.0')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'dbus' 'pipewire-pulse')
+makedepends=('rust' 'cargo' 'nodejs' 'pnpm')
+source=("aurora-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/aurora-${pkgver}"
+  pnpm install --frozen-lockfile || pnpm install
+  pnpm --filter aurora-desktop tauri build --no-bundle
+}
+
+package() {
+  cd "${srcdir}/aurora-${pkgver}"
+  install -Dm755 "target/release/aurora-desktop" "${pkgdir}/usr/bin/aurora"
+  install -Dm644 "packaging/arch/aurora.desktop" "${pkgdir}/usr/share/applications/aurora.desktop"
+  install -Dm644 "apps/desktop/src-tauri/icons/icon.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/aurora.png"
+}

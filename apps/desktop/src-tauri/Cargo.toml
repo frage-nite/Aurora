@@ -1,0 +1,31 @@
+[package]
+name = "aurora-desktop"
+version = "1.0.0"
+description = "Aurora kinetic lyrics & screen-border lighting desktop studio"
+authors = ["Aurora Contributors"]
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+name = "aurora_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+aurora-core = { path = "../../../crates/aurora-core" }
+aurora-lyrics = { path = "../../../crates/aurora-lyrics" }
+aurora-visuals = { path = "../../../crates/aurora-visuals" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+dirs = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+aurora-platform-windows = { path = "../../../crates/aurora-platform-windows" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+aurora-platform-linux = { path = "../../../crates/aurora-platform-linux" }

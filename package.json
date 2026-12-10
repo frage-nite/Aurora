@@ -1,0 +1,13 @@
+{
+  "name": "aurora-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "pnpm --filter aurora-desktop tauri dev",
+    "build": "pnpm --filter aurora-desktop build",
+    "build:desktop": "pnpm --filter aurora-desktop tauri build --no-bundle",
+    "test": "pnpm --filter aurora-desktop test",
+    "typecheck": "pnpm --filter aurora-desktop typecheck",
+    "rust:test": "cargo test --workspace"
+  }
+}

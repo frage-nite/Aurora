@@ -1,0 +1,10 @@
+[package]
+name = "aurora-visuals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aurora-core = { path = "../aurora-core" }
+image.workspace = true
+thiserror.workspace = true

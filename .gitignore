@@ -1,0 +1,12 @@
+node_modules/
+target/
+dist/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+screenshots/
+aurora_test/
+text_style/
+UI/
+working/
+*.log
+.DS_Store

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Aurora
+GenericName=Kinetic Lyrics & Screen-Border Lighting
+Comment=Live synchronized kinetic lyrics and reactive screen-border glow
+Exec=/usr/bin/aurora
+Icon=aurora
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupNotify=false
