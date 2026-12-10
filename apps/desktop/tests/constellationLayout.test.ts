@@ -1,107 +1,137 @@
 import { describe, expect, it } from "vitest";
 import { STYLES_CATALOG, buildDemoDocument } from "../src/data/stylesCatalog";
-import { computeActiveFrame } from "../src/utils/wordSync";
 import {
   buildAmbientDustStars,
+  buildConstellationWorldStream,
   computeConstellationCameraTarget,
   computeConstellationEdgeShot,
   computeConstellationNodeVisual,
-  computeConstellationPlan,
   evalConstellationBounce,
+  selectConstellationVisibleSlice,
 } from "../src/utils/constellationLayout";
 
-describe("constellationLayout (Reference 12-52-43.mp4 star-by-star polygon)", () => {
-  it("preserves slot 9 (id: constellation) metadata and builds well-spaced polygon vertices", () => {
+describe("constellationLayout (Verci rolling star-by-star polygon)", () => {
+  it("preserves slot 9 (id: constellation) metadata and builds continuous multi-line non-crossing sky chapters", () => {
     const slot9 = STYLES_CATALOG[8];
     expect(slot9.id).toBe("constellation");
     expect(slot9.name).toBe("Constellation");
     expect(slot9.demoLines).toHaveLength(3);
 
     const doc = buildDemoDocument("constellation");
-    const words = computeActiveFrame(doc, 200).words;
-    const plan = computeConstellationPlan(words, 2, 0, "hero");
+    const stream = buildConstellationWorldStream(doc, "hero");
 
-    expect(plan.nodes.length).toBeGreaterThanOrEqual(4);
-    expect(plan.edges.length).toBe(plan.nodes.length - 1);
+    // Continuous multi-line constellation across consecutive demo lines
+    expect(stream.chapters.length).toBeGreaterThanOrEqual(1);
+    const ch0 = stream.chapters[0];
+    expect(ch0.nodes.length).toBeGreaterThanOrEqual(6);
+    expect(ch0.edges.length).toBe(ch0.nodes.length - 1);
 
-    // Every pair of distinct star nodes keeps clean spatial separation without collisions
-    for (let i = 0; i < plan.nodes.length; i++) {
-      expect(plan.nodes[i].nx).toBeGreaterThanOrEqual(0.16);
-      expect(plan.nodes[i].nx).toBeLessThanOrEqual(0.84);
-      expect(plan.nodes[i].ny).toBeGreaterThanOrEqual(0.22);
-      expect(plan.nodes[i].ny).toBeLessThanOrEqual(0.78);
-      for (let j = i + 1; j < plan.nodes.length; j++) {
-        const d = Math.hypot(plan.nodes[i].nx - plan.nodes[j].nx, plan.nodes[i].ny - plan.nodes[j].ny);
-        expect(d).toBeGreaterThanOrEqual(0.11);
+    // Every pair of nearby vertices maintains wide collision-free clearance
+    for (let i = 0; i < ch0.nodes.length; i++) {
+      for (let j = i + 1; j < Math.min(ch0.nodes.length, i + 10); j++) {
+        const d = Math.hypot(
+          ch0.nodes[i].wx - ch0.nodes[j].wx,
+          ch0.nodes[i].wy - ch0.nodes[j].wy
+        );
+        expect(d).toBeGreaterThanOrEqual(85);
       }
     }
   });
 
-  it("produces crisp underdamped bounce overshoot on word strike and fast beam shoot lead-in", () => {
-    expect(evalConstellationBounce(0, false)).toBeCloseTo(0.42, 2);
-    const peak = evalConstellationBounce(85, false);
-    expect(peak).toBeGreaterThan(1.06);
-    expect(evalConstellationBounce(310, false)).toBe(1);
-    expect(evalConstellationBounce(10, true)).toBe(1);
+  it("produces crisp Verci bounce overshoot (~1.30) and fast beam + seed pinpoint arrival", () => {
+    expect(evalConstellationBounce(0, false)).toBeCloseTo(0.36, 2);
+    const peak = evalConstellationBounce(135, false);
+    expect(peak).toBeGreaterThan(1.25);
+    expect(evalConstellationBounce(390, false)).toBe(1);
+    expect(evalConstellationBounce(15, true)).toBe(1);
 
     const doc = buildDemoDocument("constellation");
-    const words = computeActiveFrame(doc, 0).words;
-    const plan = computeConstellationPlan(words, 0, 0, "overlay");
-    const n1 = plan.nodes[1];
+    const stream = buildConstellationWorldStream(doc, "overlay");
+    const ch0 = stream.chapters[0];
+    const n1 = ch0.nodes[1];
 
     // Hidden well before n1.startMs
-    const early = computeConstellationEdgeShot(n1, n1.startMs - 200, "overlay", false);
-    expect(early.visible).toBe(false);
+    const earlyEdge = computeConstellationEdgeShot(
+      n1,
+      n1.startMs - 200,
+      ch0.nodes[0].seqIndex,
+      "overlay",
+      false
+    );
+    expect(earlyEdge.visible).toBe(false);
 
-    // Shooting fast straight line just prior to strike
-    const midShot = computeConstellationEdgeShot(n1, n1.startMs - 40, "overlay", false);
+    // Seed dot & incoming shooting line just prior to strike
+    const preNode = computeConstellationNodeVisual(
+      n1,
+      n1.startMs - 40,
+      ch0.nodes[0].seqIndex,
+      "overlay",
+      false
+    );
+    expect(preNode.visible).toBe(true);
+    expect(preNode.isSeedOnly).toBe(true);
+
+    const midShot = computeConstellationEdgeShot(
+      n1,
+      n1.startMs - 40,
+      ch0.nodes[0].seqIndex,
+      "overlay",
+      false
+    );
     expect(midShot.visible).toBe(true);
     expect(midShot.drawFrac).toBeGreaterThan(0.3);
     expect(midShot.drawFrac).toBeLessThan(1);
   });
 
-  it("hides future stars until activation, rings active star, and shrinks past stars softly", () => {
+  it("rings active star, pops word bounce, and shrinks previous words smoothly upon handover", () => {
     const doc = buildDemoDocument("constellation");
-    const words = computeActiveFrame(doc, 0).words;
-    const plan = computeConstellationPlan(words, 0, 0, "overlay");
-    const n0 = plan.nodes[0];
-    const n2 = plan.nodes[2];
+    const stream = buildConstellationWorldStream(doc, "overlay");
+    const ch0 = stream.chapters[0];
+    const n0 = ch0.nodes[0];
+    const n1 = ch0.nodes[1];
 
-    // Future star hidden until beam arrival
-    const future = computeConstellationNodeVisual(n2, n0.startMs, false, "overlay", false);
-    expect(future.visible).toBe(false);
-
-    // Active star illuminates circular ring + full opaque bold bounce
-    const active = computeConstellationNodeVisual(n0, n0.startMs + 85, true, "overlay", false);
+    // Active word pops with bounce > 1.15 and illuminated circular reticle ring
+    const active = computeConstellationNodeVisual(
+      n0,
+      n0.startMs + 115,
+      n0.seqIndex,
+      "overlay",
+      false
+    );
     expect(active.visible).toBe(true);
+    expect(active.isSeedOnly).toBe(false);
     expect(active.ringAlpha).toBeGreaterThan(0.7);
-    expect(active.wordScale).toBeGreaterThan(1.04);
+    expect(active.wordScale).toBeGreaterThan(1.15);
 
-    // Past star shrinks softly to receded constellation size (~0.56) and hides ring
-    const past = computeConstellationNodeVisual(n0, n0.endMs + 400, false, "overlay", false);
-    expect(past.visible).toBe(true);
-    expect(past.wordScale).toBeLessThan(0.62);
-    expect(past.wordOpacity).toBeLessThan(0.55);
-    expect(past.ringAlpha).toBe(0);
+    // Once n1 strikes, n0 shrinks cleanly toward ~0.56 past word scale and hides ring
+    const settled = computeConstellationNodeVisual(
+      n0,
+      n1.startMs + 320,
+      n1.seqIndex,
+      "overlay",
+      false
+    );
+    expect(settled.visible).toBe(true);
+    expect(settled.wordScale).toBeLessThan(0.62);
+    expect(settled.wordOpacity).toBeLessThan(0.5);
+    expect(settled.ringAlpha).toBe(0);
   });
 
-  it("tracks telescope camera smoothly and freezes deterministically in reducedMotion or card mode", () => {
+  it("keeps compact 3-star card triangles and advances rolling camera cleanly across lines", () => {
     const doc = buildDemoDocument("constellation");
-    const words = computeActiveFrame(doc, 0).words;
-    const plan = computeConstellationPlan(words, 0, 0, "hero");
-    const first = plan.nodes[0];
+    const cardStream = buildConstellationWorldStream(doc, "card");
+    const cardSlice = selectConstellationVisibleSlice(cardStream, 2200, "card");
+    expect(cardSlice).not.toBeNull();
+    expect(cardSlice!.nodes.length).toBeLessThanOrEqual(3);
 
-    expect(computeConstellationCameraTarget(first, true, "hero")).toEqual({ x: 0, y: 0 });
-    expect(computeConstellationCameraTarget(first, false, "card")).toEqual({ x: 0, y: 0 });
+    const heroStream = buildConstellationWorldStream(doc, "hero");
+    const sliceEarly = selectConstellationVisibleSlice(heroStream, 400, "hero");
+    const sliceLater = selectConstellationVisibleSlice(heroStream, 4600, "hero");
+    const camEarly = computeConstellationCameraTarget(sliceEarly, false, "hero");
+    const camLater = computeConstellationCameraTarget(sliceLater, false, "hero");
+    expect(camLater.x).toBeGreaterThan(camEarly.x);
 
-    const cardPlan = computeConstellationPlan(words, 1, 0, "card");
-    expect(cardPlan.nodes.length).toBeLessThanOrEqual(4);
-    for (const node of cardPlan.nodes) {
-      expect(node.ny).toBeGreaterThanOrEqual(0.30);
-      expect(node.ny).toBeLessThanOrEqual(0.72);
-    }
-
-    const dust = buildAmbientDustStars(18);
-    expect(dust).toHaveLength(18);
+    const dust = buildAmbientDustStars(16);
+    expect(dust).toHaveLength(16);
   });
 });

@@ -2164,18 +2164,7 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-/* 9. CONSTELLATION (id: "constellation" — Reference 12-52-43.mp4 Star-by-Star Constellation) */
-@keyframes auroraConstellationChunkExit {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(0.95);
-  }
-}
-
+/* 9. CONSTELLATION (id: "constellation" — Verci Rolling Star-by-Star Constellation) */
 .constellation-stage {
   position: relative;
   width: 100%;
@@ -2193,25 +2182,18 @@ html[data-aurora-view="now-playing"] body {
   overflow: hidden;
 }
 
-.constellation-camera-body {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  will-change: transform;
-}
-
 .constellation-map-wrap {
   position: relative;
-  width: min(88vw, 760px);
-  height: clamp(250px, 38vh, 320px);
+  width: 100%;
+  height: clamp(280px, 44vh, 360px);
+  overflow: visible;
 }
 
 .mode-card .constellation-map-wrap {
   width: 100%;
   max-width: 100%;
   height: 112px;
+  overflow: hidden;
 }
 
 .constellation-canvas {
@@ -2222,21 +2204,20 @@ html[data-aurora-view="now-playing"] body {
   pointer-events: none;
 }
 
-.constellation-layer {
+.constellation-viewport {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.constellation-layer.is-exiting {
-  animation: auroraConstellationChunkExit 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
-  will-change: transform, opacity;
-}
-
-.constellation-nodes-layer {
-  position: relative;
-  width: 100%;
-  height: 100%;
+.constellation-world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  will-change: transform;
+  transform-origin: center center;
 }
 
 .constellation-anchor {
@@ -2246,19 +2227,19 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .constellation-anchor.is-above {
-  transform: translate3d(-50%, calc(-100% - 14px), 0);
+  transform: translate3d(-50%, calc(-100% - 11px), 0);
 }
 
 .constellation-anchor.is-below {
-  transform: translate3d(-50%, 14px, 0);
+  transform: translate3d(-50%, 11px, 0);
 }
 
 .mode-card .constellation-anchor.is-above {
-  transform: translate3d(-50%, calc(-100% - 8px), 0);
+  transform: translate3d(-50%, calc(-100% - 7px), 0);
 }
 
 .mode-card .constellation-anchor.is-below {
-  transform: translate3d(-50%, 8px, 0);
+  transform: translate3d(-50%, 7px, 0);
 }
 
 .constellation-word {
@@ -2274,18 +2255,14 @@ html[data-aurora-view="now-playing"] body {
   will-change: transform, opacity;
   backface-visibility: hidden;
   text-shadow:
-    0 0 14px rgba(255, 255, 255, 0.36),
-    0 2px 10px rgba(4, 7, 20, 0.85);
+    0 0 14px rgba(255, 255, 255, 0.38),
+    0 2px 10px rgba(4, 7, 20, 0.88);
 }
 
-.constellation-stage.is-reduced-motion .constellation-layer {
+.constellation-stage.is-reduced-motion .constellation-world,
+.constellation-stage.is-reduced-motion .constellation-word {
+  transition: none !important;
   animation: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .constellation-layer.is-exiting {
-    animation: none !important;
-  }
 }
 
 /* 10. NATIVE DESIGN */

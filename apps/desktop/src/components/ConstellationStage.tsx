@@ -1,5 +1,4 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { resolveFontFamily } from "../data/stylesCatalog";
 import {
   AudioFeatures,
   LyricsDocument,
@@ -9,19 +8,18 @@ import {
 import {
   LiveClockAnchor,
   PlaybackClockPll,
-  TimedWord,
   advanceSmoothPlaybackClock,
-  computeActiveFrame,
   resolveAnchoredTargetMs,
 } from "../utils/wordSync";
 import {
-  ConstellationPlan,
   ConstellationStageMode,
+  ConstellationVisibleSlice,
   buildAmbientDustStars,
+  buildConstellationWorldStream,
   computeConstellationCameraTarget,
   computeConstellationEdgeShot,
   computeConstellationNodeVisual,
-  computeConstellationPlan,
+  selectConstellationVisibleSlice,
 } from "../utils/constellationLayout";
 
 interface ConstellationStageProps {
@@ -39,41 +37,13 @@ interface ConstellationStageProps {
   audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
 }
 
-interface DiscreteConstellationState {
-  lineIndex: number;
-  lineKey: string;
-  lineText: string;
-  words: TimedWord[];
-  activeWordIndex: number;
-  hidden: boolean;
-}
-
-interface ExitingConstellationState {
-  key: string;
-  plan: ConstellationPlan;
-  exitPosMs: number;
-}
-
 const SHARED_CONST_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
-const AMBIENT_DUST_STARS = buildAmbientDustStars(18);
+const AMBIENT_DUST_STARS = buildAmbientDustStars(16);
 
-function extractConstellationSnapshot(
-  doc: LyricsDocument,
-  posMs: number
-): DiscreteConstellationState {
-  const frame = computeActiveFrame(doc, posMs);
-  const hidden = frame.isIntro || frame.isInstrumentalGap || frame.words.length === 0;
-  return {
-    lineIndex: frame.lineIndex,
-    lineKey: `${doc.trackKey}::${frame.line?.id ?? `line-${frame.lineIndex}`}`,
-    lineText: frame.line?.text ?? "",
-    words: frame.words,
-    activeWordIndex: Math.max(0, frame.activeWordIndex),
-    hidden,
-  };
-}
+const CONSTELLATION_FONT_FAMILY =
+  "'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, sans-serif";
 
 /** Draws a crisp concave 4-point diamond star centered at (cx, cy). */
 function drawFourPointStar(
@@ -96,10 +66,10 @@ function drawFourPointStar(
 }
 
 /**
- * Carbon-copy Constellation Stage matching `12-52-43.mp4`:
- * Persistent sprawling constellation polygons emerging star-by-star with straight hairline beams,
- * bouncy white geometric typography next to 4-point diamond stars + circular reticle rings,
- * gently receding past starlight, and damped telescope camera follow at native display VSync.
+ * Verci-matched Rolling Constellation Stage:
+ * Continuous multi-line sky polygons unfolding horizontally across infinite world coordinates,
+ * crisp 60fps underdamped spring bounce on every word strike (`0.38 -> 1.22 -> 1.00`),
+ * pinpoint seed arrival + hairline connecting beams, and silky camera glide without React DOM jitter.
  */
 export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   doc,
@@ -115,15 +85,15 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   clockAnchorRef,
   audioFeaturesRef,
 }) => {
-  const cameraRef = useRef<HTMLDivElement | null>(null);
   const mapWrapRef = useRef<HTMLDivElement | null>(null);
+  const worldDomRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const wordNodeRefs = useRef<Map<number, HTMLSpanElement>>(new Map());
+  const wordNodeRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
 
-  const camStateRef = useRef({ x: 0, y: 0 });
+  const camStateRef = useRef({ x: 0, y: 0, init: false });
   const boxSizeRef = useRef({
-    w: mode === "card" ? 260 : 620,
-    h: mode === "card" ? 112 : 250,
+    w: mode === "card" ? 260 : 760,
+    h: mode === "card" ? 112 : 300,
   });
 
   const pllRef = useRef<PlaybackClockPll>({
@@ -165,18 +135,19 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     mode === "card" ? 0.44 : (preferences.lyricSizePercent || 100) / 100;
   const effScale = mode === "hero" ? Math.min(sizeScale, 1.12) : sizeScale;
 
-  const constellationFontFamily =
-    "'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, sans-serif";
-  void resolveFontFamily;
-
   const colors = useMemo(() => {
     const text = preferences.matchAlbumCover
       ? "#ffffff"
       : preferences.lyricTextColor || "#ffffff";
     return { text };
   }, [preferences.matchAlbumCover, preferences.lyricTextColor]);
-  const colorsRef = useRef(colors);
-  colorsRef.current = colors;
+
+  const worldStream = useMemo(
+    () => buildConstellationWorldStream(doc, mode),
+    [doc, mode]
+  );
+  const streamRef = useRef(worldStream);
+  streamRef.current = worldStream;
 
   const initialPos = useMemo(() => {
     if (autoPlayDemo) {
@@ -192,82 +163,34 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
   const currentPosRef = useRef(initialPos);
 
-  const [snap, setSnap] = useState<DiscreteConstellationState>(() =>
-    extractConstellationSnapshot(doc, initialPos)
+  const [visibleSlice, setVisibleSlice] = useState<ConstellationVisibleSlice | null>(() =>
+    selectConstellationVisibleSlice(worldStream, initialPos, mode)
   );
-  const snapRef = useRef(snap);
-  snapRef.current = snap;
+  const sliceRef = useRef<ConstellationVisibleSlice | null>(visibleSlice);
+  sliceRef.current = visibleSlice;
 
-  const plan = useMemo(
-    () => computeConstellationPlan(snap.words, snap.activeWordIndex, snap.lineIndex, mode),
-    [snap.words, snap.activeWordIndex, snap.lineIndex, mode]
-  );
-  const planRef = useRef(plan);
-  planRef.current = plan;
-
-  const chunkSignature = `${snap.lineKey}::c-${plan.chunkIndex}`;
-  const prevChunkRef = useRef<{ sig: string; hidden: boolean; plan: ConstellationPlan }>({
-    sig: chunkSignature,
-    hidden: snap.hidden,
-    plan,
-  });
-
-  const [exitingChunk, setExitingChunk] = useState<ExitingConstellationState | null>(null);
-  const exitTimerRef = useRef<number | null>(null);
+  // Reset camera smoothly when track or card switches cleanly
+  useEffect(() => {
+    camStateRef.current.init = false;
+    const next = selectConstellationVisibleSlice(worldStream, currentPosRef.current, mode);
+    sliceRef.current = next;
+    setVisibleSlice(next);
+  }, [worldStream, mode]);
 
   useEffect(() => {
     if (mode === "card") {
-      const next = extractConstellationSnapshot(doc, positionMs);
-      const cur = snapRef.current;
-      if (
-        next.lineKey !== cur.lineKey ||
-        next.activeWordIndex !== cur.activeWordIndex ||
-        next.hidden !== cur.hidden
-      ) {
-        setSnap(next);
+      const next = selectConstellationVisibleSlice(worldStream, positionMs, mode);
+      const curKey = sliceRef.current?.sliceKey ?? "";
+      const nextKey = next?.sliceKey ?? "";
+      const curAct = sliceRef.current?.activeSeqIndex ?? -1;
+      const nextAct = next?.activeSeqIndex ?? -1;
+      if (curKey !== nextKey || curAct !== nextAct) {
+        sliceRef.current = next;
+        setVisibleSlice(next);
       }
       currentPosRef.current = positionMs;
     }
-  }, [doc, mode, positionMs]);
-
-  useEffect(() => {
-    const prev = prevChunkRef.current;
-    prevChunkRef.current = { sig: chunkSignature, hidden: snap.hidden, plan };
-
-    if (mode === "card" || reducedMotion) {
-      setExitingChunk(null);
-      return;
-    }
-
-    if (prev.sig !== chunkSignature && !prev.hidden && prev.plan.nodes.length > 0) {
-      const prevTrack = prev.sig.split("::")[0];
-      const nextTrack = chunkSignature.split("::")[0];
-      if (prevTrack === nextTrack) {
-        setExitingChunk({
-          key: `${prev.sig}::exit::${chunkSignature}`,
-          plan: prev.plan,
-          exitPosMs: currentPosRef.current,
-        });
-        if (exitTimerRef.current !== null) {
-          window.clearTimeout(exitTimerRef.current);
-        }
-        exitTimerRef.current = window.setTimeout(() => {
-          setExitingChunk(null);
-          exitTimerRef.current = null;
-        }, 210);
-      } else {
-        setExitingChunk(null);
-      }
-    }
-  }, [chunkSignature, snap.hidden, plan, mode, reducedMotion]);
-
-  useEffect(() => {
-    return () => {
-      if (exitTimerRef.current !== null) {
-        window.clearTimeout(exitTimerRef.current);
-      }
-    };
-  }, []);
+  }, [worldStream, mode, positionMs]);
 
   useLayoutEffect(() => {
     const el = mapWrapRef.current;
@@ -285,14 +208,48 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     return () => ro?.disconnect();
   }, [mode, effScale]);
 
-  const paintConstellationCanvas = (renderPosMs: number, ambientTimeMs: number) => {
+  /** Renders Canvas2D lines, stars, seeds, rings & camera transforms synchronously at 60-144Hz. */
+  const renderFrameVisuals = (
+    renderPosMs: number,
+    ambientTimeMs: number,
+    slice: ConstellationVisibleSlice | null,
+    camX: number,
+    camY: number,
+    pulseScale: number
+  ) => {
+    // 1. Sync DOM world container camera offset (`translate3d` locks DOM labels to canvas pixels!)
+    if (worldDomRef.current) {
+      worldDomRef.current.style.transform = `translate3d(${(-camX).toFixed(
+        2
+      )}px, ${(-camY).toFixed(2)}px, 0) scale(${pulseScale.toFixed(4)})`;
+    }
+
+    // 2. Directly mutate word node bounce scale / opacity in DOM (NEVER overridden by React!)
+    if (slice) {
+      for (const n of slice.nodes) {
+        const el = wordNodeRefs.current.get(n.id);
+        if (!el) continue;
+        const vis = computeConstellationNodeVisual(
+          n,
+          renderPosMs,
+          slice.activeSeqIndex,
+          propsRef.current.mode,
+          propsRef.current.reducedMotion
+        );
+        el.style.opacity = vis.visible ? vis.wordOpacity.toFixed(3) : "0";
+        el.style.transform = `translate3d(0, ${vis.wordOffsetY.toFixed(
+          2
+        )}px, 0) scale(${vis.wordScale.toFixed(4)})`;
+      }
+    }
+
+    // 3. Paint Canvas2D beams, 4-point diamond stars, reticle rings & faint ambient sky dust
     const canvas = canvasRef.current;
     if (!canvas) return;
     const g = canvas.getContext("2d");
     if (!g) return;
 
     const p = propsRef.current;
-    const curPlan = planRef.current;
     const { w, h } = boxSizeRef.current;
     const dpr = p.mode === "card" ? 1 : Math.min(2, window.devicePixelRatio || 1);
     const pxW = Math.max(2, Math.round(w * dpr));
@@ -306,64 +263,66 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    if (snapRef.current.hidden || curPlan.nodes.length === 0) {
+    if (!slice || slice.nodes.length === 0) {
       return;
     }
 
-    const activeIdx = snapRef.current.activeWordIndex;
-    const nodes = curPlan.nodes;
-    const pts = nodes.map((n) => ({
-      x: n.nx * w,
-      y: n.ny * h,
-      node: n,
-      vis: computeConstellationNodeVisual(
-        n,
-        renderPosMs,
-        n.index === activeIdx || n.active,
-        p.mode,
-        p.reducedMotion
-      ),
-    }));
-
-    // 1. Subtle deep-space background dust specks (restrained faint pinpoint specks like 12-52-43.mp4)
-    const cam = camStateRef.current;
+    // Parallax deep-space specks
     for (const st of AMBIENT_DUST_STARS) {
-      const sx = ((st.nx * w + cam.x * 0.2 * st.depth) % w + w) % w;
-      const sy = ((st.ny * h + cam.y * 0.2 * st.depth) % h + h) % h;
+      const sx = ((st.nx * w - camX * 0.12 * st.depth) % w + w) % w;
+      const sy = ((st.ny * h - camY * 0.12 * st.depth) % h + h) % h;
       const twinkle =
         p.reducedMotion || p.mode === "card"
-          ? 0.14
-          : 0.06 + 0.12 * (0.5 + 0.5 * Math.sin(ambientTimeMs / 1000 + st.phase));
+          ? 0.13
+          : 0.05 + 0.11 * (0.5 + 0.5 * Math.sin(ambientTimeMs / 1000 + st.phase));
       g.fillStyle = `rgba(255, 255, 255, ${twinkle.toFixed(3)})`;
       g.beginPath();
       g.arc(sx, sy, st.radius * 0.85, 0, Math.PI * 2);
       g.fill();
     }
 
-    // 2. Straight thin constellation edges connecting lit stars progressively
-    for (const edge of curPlan.edges) {
-      const a = pts[edge.from];
-      const b = pts[edge.to];
-      if (!a || !b || !a.vis.visible) continue;
+    // Translate into world-camera coordinates matching `.constellation-world` (`50%, 50%`)
+    g.save();
+    g.translate(w / 2, h / 2);
+    g.scale(pulseScale, pulseScale);
+    g.translate(-camX, -camY);
+
+    const visBySeq = new Map<number, ReturnType<typeof computeConstellationNodeVisual>>();
+    for (const n of slice.nodes) {
+      visBySeq.set(
+        n.seqIndex,
+        computeConstellationNodeVisual(
+          n,
+          renderPosMs,
+          slice.activeSeqIndex,
+          p.mode,
+          p.reducedMotion
+        )
+      );
+    }
+
+    // 3a. Progressive straight beams shooting between connected stars
+    for (const edge of slice.edges) {
+      const aVis = visBySeq.get(edge.from.seqIndex);
+      if (!aVis || !aVis.visible || aVis.isSeedOnly) continue;
 
       const shot = computeConstellationEdgeShot(
-        b.node,
+        edge.to,
         renderPosMs,
+        slice.activeSeqIndex,
         p.mode,
         p.reducedMotion
       );
       if (!shot.visible || shot.drawFrac <= 0.01) continue;
 
-      const lx = a.x + (b.x - a.x) * shot.drawFrac;
-      const ly = a.y + (b.y - a.y) * shot.drawFrac;
+      const lx = edge.from.wx + (edge.to.wx - edge.from.wx) * shot.drawFrac;
+      const ly = edge.from.wy + (edge.to.wy - edge.from.wy) * shot.drawFrac;
 
-      g.save();
-      // Subtle dark grounding rim keeps white hairline legible over light desktop windows
-      g.strokeStyle = `rgba(4, 7, 20, ${(shot.alpha * 0.45).toFixed(3)})`;
-      g.lineWidth = p.mode === "card" ? 1.8 : 2.6;
+      g.strokeStyle = `rgba(4, 7, 20, ${(shot.alpha * 0.46).toFixed(3)})`;
+      g.lineWidth = p.mode === "card" ? 1.8 : 2.5;
       g.lineCap = "round";
       g.beginPath();
-      g.moveTo(a.x, a.y);
+      g.moveTo(edge.from.wx, edge.from.wy);
       g.lineTo(lx, ly);
       g.stroke();
 
@@ -371,82 +330,79 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       g.lineWidth = p.mode === "card" ? 0.85 : 1.15;
       g.lineCap = "round";
       g.beginPath();
-      g.moveTo(a.x, a.y);
+      g.moveTo(edge.from.wx, edge.from.wy);
       g.lineTo(lx, ly);
       g.stroke();
 
       if (shot.drawFrac < 0.99 && p.mode !== "card") {
-        g.fillStyle = "rgba(255, 255, 255, 0.92)";
+        g.fillStyle = "rgba(255, 255, 255, 0.94)";
         g.beginPath();
-        g.arc(lx, ly, 2.2, 0, Math.PI * 2);
+        g.arc(lx, ly, 2.0, 0, Math.PI * 2);
         g.fill();
       }
-      g.restore();
     }
 
-    // 3. Concave 4-point stars + soft active radial bloom + circular reticle ring
-    for (const pt of pts) {
-      if (!pt.vis.visible || pt.vis.starAlpha <= 0.01) continue;
-      const { x, y, vis } = pt;
+    // 3b. Seed pinpoints, concave 4-point diamond stars, active aura & glowing ring
+    for (const n of slice.nodes) {
+      const vis = visBySeq.get(n.seqIndex);
+      if (!vis || !vis.visible || vis.starAlpha <= 0.01) continue;
 
-      // Soft starlight bloom behind lit/active star
-      if (vis.ringAlpha > 0.05) {
-        const glowR = vis.ringRadius * 1.9;
-        const grad = g.createRadialGradient(x, y, 1, x, y, glowR);
-        grad.addColorStop(0, `rgba(255, 255, 255, ${(0.36 * vis.ringAlpha).toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(210, 225, 255, ${(0.14 * vis.ringAlpha).toFixed(3)})`);
+      if (vis.isSeedOnly) {
+        g.fillStyle = `rgba(255, 255, 255, ${vis.starAlpha.toFixed(3)})`;
+        g.beginPath();
+        g.arc(n.wx, n.wy, vis.starRadius, 0, Math.PI * 2);
+        g.fill();
+        continue;
+      }
+
+      if (vis.ringAlpha > 0.04) {
+        const glowR = vis.ringRadius * 2.0;
+        const grad = g.createRadialGradient(n.wx, n.wy, 1, n.wx, n.wy, glowR);
+        grad.addColorStop(0, `rgba(255, 255, 255, ${(0.38 * vis.ringAlpha).toFixed(3)})`);
+        grad.addColorStop(0.52, `rgba(205, 224, 255, ${(0.15 * vis.ringAlpha).toFixed(3)})`);
         grad.addColorStop(1, "rgba(0, 0, 0, 0)");
         g.fillStyle = grad;
         g.beginPath();
-        g.arc(x, y, glowR, 0, Math.PI * 2);
+        g.arc(n.wx, n.wy, glowR, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Dark subtle halo for bright wallpapers
-      g.fillStyle = `rgba(4, 7, 20, ${(vis.starAlpha * 0.55).toFixed(3)})`;
-      drawFourPointStar(g, x, y, vis.starRadius + 1.6);
+      // Subtle dark grounding rim over bright desktops
+      g.fillStyle = `rgba(4, 7, 20, ${(vis.starAlpha * 0.56).toFixed(3)})`;
+      drawFourPointStar(g, n.wx, n.wy, vis.starRadius + 1.5);
       g.fill();
 
-      // Sharp crisp 4-point white star center
       g.fillStyle = `rgba(255, 255, 255, ${vis.starAlpha.toFixed(3)})`;
-      drawFourPointStar(g, x, y, vis.starRadius);
+      drawFourPointStar(g, n.wx, n.wy, vis.starRadius);
       g.fill();
 
-      // Clean thin glowing circular reticle ring around active star
       if (vis.ringAlpha > 0.02 && vis.ringRadius > 2) {
-        g.save();
         g.strokeStyle = `rgba(255, 255, 255, ${vis.ringAlpha.toFixed(3)})`;
         g.lineWidth = p.mode === "card" ? 0.9 : 1.35;
         g.beginPath();
-        g.arc(x, y, vis.ringRadius, 0, Math.PI * 2);
+        g.arc(n.wx, n.wy, vis.ringRadius, 0, Math.PI * 2);
         g.stroke();
-        g.restore();
       }
     }
+
+    g.restore();
   };
 
-  // Paint immediately and update static word visuals for card / reduced-motion modes
+  // Immediate layout paint for card / mount / React slice updates
   useLayoutEffect(() => {
     const pos = mode === "card" ? positionMs : currentPosRef.current;
-    paintConstellationCanvas(pos, pos);
-
-    const activeIdx = snapRef.current.activeWordIndex;
-    for (const n of plan.nodes) {
-      const el = wordNodeRefs.current.get(n.index);
-      if (!el) continue;
-      const vis = computeConstellationNodeVisual(
-        n,
-        pos,
-        n.index === activeIdx || n.active,
-        mode,
-        reducedMotion
-      );
-      el.style.opacity = vis.visible ? vis.wordOpacity.toFixed(3) : "0";
-      el.style.transform = `translate3d(0, ${vis.wordOffsetY.toFixed(2)}px, 0) scale(${vis.wordScale.toFixed(4)})`;
+    const s = sliceRef.current;
+    const camTarget = computeConstellationCameraTarget(s, reducedMotion, mode);
+    const cam = camStateRef.current;
+    if (!cam.init || mode === "card" || reducedMotion) {
+      cam.x = camTarget.x;
+      cam.y = camTarget.y;
+      cam.init = true;
     }
+    renderFrameVisuals(pos, pos, s, cam.x, cam.y, 1);
   });
 
-  // Native VSync compositor + Canvas2D loop (0 React re-renders per frame!)
+  // High-frequency VSync compositor & Canvas2D loop (ZERO React re-render per word bounce!)
   useEffect(() => {
     if (mode === "card") {
       return;
@@ -486,64 +442,60 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       const ambientTime = p.autoPlayDemo
         ? nowPerf - SHARED_CONST_ORIGIN_PERF
         : renderPosMs;
+      const prevRenderPos = currentPosRef.current;
       currentPosRef.current = renderPosMs;
 
-      const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
-      const beatPulse =
-        activeAudio.active && !p.reducedMotion ? activeAudio.beatPulse : 0;
+      // Reset camera seamlessly on large jumps / seeks / demo loop wrap
+      if (Math.abs(renderPosMs - prevRenderPos) > 1500) {
+        camStateRef.current.init = false;
+      }
 
-      // Damped telescope camera tracking toward the active lit star
-      const activeNode =
-        planRef.current.nodes.find((n) => n.index === snapRef.current.activeWordIndex) ??
-        planRef.current.nodes[0];
+      const nextSlice = selectConstellationVisibleSlice(
+        streamRef.current,
+        renderPosMs,
+        p.mode
+      );
+
+      const curSlice = sliceRef.current;
+      const sliceKeyChanged = (nextSlice?.sliceKey ?? "") !== (curSlice?.sliceKey ?? "");
+
+      // Update ref synchronously so Canvas & DOM transforms run cleanly even BEFORE React commits
+      sliceRef.current = nextSlice;
+      if (sliceKeyChanged) {
+        setVisibleSlice(nextSlice);
+      }
+
       const camTarget = computeConstellationCameraTarget(
-        activeNode,
+        nextSlice,
         p.reducedMotion,
         p.mode
       );
       const cam = camStateRef.current;
-      const camAlpha = 1 - Math.exp(-dt / 190);
-      cam.x += (camTarget.x - cam.x) * camAlpha;
-      cam.y += (camTarget.y - cam.y) * camAlpha;
-
-      const floatY = p.reducedMotion ? 0 : Math.sin(ambientTime / 2400) * 3.2;
-      const floatX = p.reducedMotion ? 0 : Math.cos(ambientTime / 3100) * 2.4;
-      const pulseScale = 1 + beatPulse * 0.04;
-
-      if (cameraRef.current) {
-        cameraRef.current.style.transform = `translate3d(${(cam.x + floatX).toFixed(
-          2
-        )}px, ${(cam.y + floatY).toFixed(2)}px, 0) scale(${pulseScale.toFixed(4)})`;
+      if (!cam.init || p.reducedMotion) {
+        cam.x = camTarget.x;
+        cam.y = camTarget.y;
+        cam.init = true;
+      } else {
+        const camAlpha = 1 - Math.exp(-dt / 230);
+        cam.x += (camTarget.x - cam.x) * camAlpha;
+        cam.y += (camTarget.y - cam.y) * camAlpha;
       }
 
-      // Direct VSync GPU transforms for bouncy word arrival & receding fade (`0` CSS transition conflict!)
-      const activeIdx = snapRef.current.activeWordIndex;
-      for (const n of planRef.current.nodes) {
-        const el = wordNodeRefs.current.get(n.index);
-        if (!el) continue;
-        const vis = computeConstellationNodeVisual(
-          n,
-          renderPosMs,
-          n.index === activeIdx || n.active,
-          p.mode,
-          p.reducedMotion
-        );
-        el.style.opacity = vis.visible ? vis.wordOpacity.toFixed(3) : "0";
-        el.style.transform = `translate3d(0, ${vis.wordOffsetY.toFixed(2)}px, 0) scale(${vis.wordScale.toFixed(4)})`;
-      }
+      const floatY = p.reducedMotion ? 0 : Math.sin(ambientTime / 2500) * 3.0;
+      const floatX = p.reducedMotion ? 0 : Math.cos(ambientTime / 3200) * 2.2;
+      const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
+      const beatPulse =
+        activeAudio.active && !p.reducedMotion ? activeAudio.beatPulse : 0;
+      const pulseScale = 1 + beatPulse * 0.032;
 
-      paintConstellationCanvas(renderPosMs, ambientTime);
-
-      const next = extractConstellationSnapshot(p.doc, renderPosMs);
-      const cur = snapRef.current;
-      if (
-        next.lineKey !== cur.lineKey ||
-        next.activeWordIndex !== cur.activeWordIndex ||
-        next.hidden !== cur.hidden
-      ) {
-        snapRef.current = next;
-        setSnap(next);
-      }
+      renderFrameVisuals(
+        renderPosMs,
+        ambientTime,
+        nextSlice,
+        cam.x - floatX,
+        cam.y - floatY,
+        pulseScale
+      );
 
       if (!p.reducedMotion) {
         raf = requestAnimationFrame(tick);
@@ -557,96 +509,51 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     };
   }, [mode, reducedMotion]);
 
-  const renderConstellationNodes = (
-    cPlan: ConstellationPlan,
-    keyPrefix: string,
-    bindRefs: boolean,
-    samplePosMs: number
-  ) => (
-    <div className="constellation-nodes-layer">
-      {cPlan.nodes.map((n) => {
-        const active = bindRefs && (n.index === snap.activeWordIndex || n.active);
-        const wordFontSize = (mode === "card" ? 1.24 : 1.56) * effScale;
-        const initVis = computeConstellationNodeVisual(
-          n,
-          samplePosMs,
-          active,
-          mode,
-          reducedMotion
-        );
-
-        return (
-          <span
-            key={`${keyPrefix}-n-${n.index}`}
-            className={`constellation-anchor ${n.labelDir < 0 ? "is-above" : "is-below"}`}
-            style={{
-              left: `${n.nx * 100}%`,
-              top: `${n.ny * 100}%`,
-            }}
-          >
-            <span
-              ref={
-                bindRefs
-                  ? (el) => {
-                      if (el) wordNodeRefs.current.set(n.index, el);
-                      else wordNodeRefs.current.delete(n.index);
-                    }
-                  : undefined
-              }
-              className="constellation-word"
-              style={{
-                fontSize: `${wordFontSize}rem`,
-                fontFamily: constellationFontFamily,
-                color: colors.text,
-                opacity: initVis.visible ? initVis.wordOpacity : 0,
-                transform: `translate3d(0, ${initVis.wordOffsetY.toFixed(2)}px, 0) scale(${initVis.wordScale.toFixed(4)})`,
-              }}
-            >
-              {n.text}
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-
-  if (snap.hidden && !exitingChunk) {
+  if (!visibleSlice || visibleSlice.nodes.length === 0) {
     return null;
   }
 
+  const wordFontSize = (mode === "card" ? 1.24 : 1.56) * effScale;
+
   return (
     <div
-      aria-label={snap.lineText}
+      aria-label={visibleSlice.nodes.map((n) => n.text).join(" ")}
       className={`lyric-stage constellation-stage mode-${mode} ${
         reducedMotion ? "is-reduced-motion" : ""
       }`}
-      style={{ fontFamily: constellationFontFamily }}
+      style={{ fontFamily: CONSTELLATION_FONT_FAMILY }}
     >
-      <div ref={cameraRef} className="constellation-camera-body" aria-hidden="true">
-        <div ref={mapWrapRef} className="constellation-map-wrap">
-          <canvas ref={canvasRef} className="constellation-canvas" />
+      <div ref={mapWrapRef} className="constellation-map-wrap">
+        <canvas ref={canvasRef} className="constellation-canvas" />
 
-          {exitingChunk && (
-            <div key={exitingChunk.key} className="constellation-layer is-exiting">
-              {renderConstellationNodes(
-                exitingChunk.plan,
-                exitingChunk.key,
-                false,
-                exitingChunk.exitPosMs
-              )}
-            </div>
-          )}
-
-          {!snap.hidden && (
-            <div key={chunkSignature} className="constellation-layer is-current">
-              {renderConstellationNodes(
-                plan,
-                chunkSignature,
-                true,
-                mode === "card" ? positionMs : currentPosRef.current
-              )}
-            </div>
-          )}
+        <div className="constellation-viewport">
+          <div ref={worldDomRef} className="constellation-world">
+            {visibleSlice.nodes.map((n) => (
+              <span
+                key={n.id}
+                className={`constellation-anchor ${n.labelDir < 0 ? "is-above" : "is-below"}`}
+                style={{
+                  left: `${n.wx.toFixed(1)}px`,
+                  top: `${n.wy.toFixed(1)}px`,
+                }}
+              >
+                <span
+                  ref={(el) => {
+                    if (el) wordNodeRefs.current.set(n.id, el);
+                    else wordNodeRefs.current.delete(n.id);
+                  }}
+                  className="constellation-word"
+                  style={{
+                    fontSize: `${wordFontSize}rem`,
+                    fontFamily: CONSTELLATION_FONT_FAMILY,
+                    color: colors.text,
+                  }}
+                >
+                  {n.text}
+                </span>
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>

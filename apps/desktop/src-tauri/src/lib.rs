@@ -1144,9 +1144,9 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
                             gsmtc_pos
                         };
                         let diff = gsmtc_pos.abs_diff(expected);
-                       // Re-anchor only on real seek/jump (> 1.8s drift) or fresh higher checkpoint
-                        let progressed_fresh =
-                            gsmtc_pos != anchor.last_gsmtc_pos_ms && gsmtc_pos > expected;
+                        // Re-anchor only on real seek/jump (> 1.8s drift) or significant forward checkpoint (> 120ms)
+                        let progressed_fresh = gsmtc_pos != anchor.last_gsmtc_pos_ms
+                            && gsmtc_pos > expected.saturating_add(120);
                         if !anchor.was_playing || diff > 1800 || progressed_fresh {
                             anchor.anchor_pos_ms = gsmtc_pos;
                             anchor.anchor_mono_ms = now_ms;

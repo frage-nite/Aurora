@@ -380,10 +380,10 @@ export function advanceSmoothPlaybackClock(
   pll.smoothedPosMs += dtReal * rate;
   const drift = targetPositionMs - pll.smoothedPosMs;
 
-  if (Math.abs(drift) > 450) {
+  if (Math.abs(drift) > 900) {
     pll.smoothedPosMs = targetPositionMs;
   } else if (drift > 8) {
-    pll.smoothedPosMs += drift * 0.08;
+    pll.smoothedPosMs += drift * 0.1;
   } else if (drift < -420) {
     // Only pull gently back if target stalls >420ms behind; normal checkpoint intervals
     // must never decelerate continuous VSync progression.
