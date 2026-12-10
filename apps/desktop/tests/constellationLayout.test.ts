@@ -3,15 +3,15 @@ import { STYLES_CATALOG, buildDemoDocument } from "../src/data/stylesCatalog";
 import { computeActiveFrame } from "../src/utils/wordSync";
 import {
   buildAmbientDustStars,
-  buildCurvedEdgeSegment,
   computeConstellationCameraTarget,
-  computeConstellationEdgeMotion,
+  computeConstellationEdgeShot,
+  computeConstellationNodeVisual,
   computeConstellationPlan,
-  splitQuadraticBezier,
+  evalConstellationBounce,
 } from "../src/utils/constellationLayout";
 
-describe("constellationLayout (Natural Astronomical Curves)", () => {
-  it("preserves slot 9 (id: constellation) metadata and avoids sawtooth zig-zag slopes", () => {
+describe("constellationLayout (Reference 12-52-43.mp4 star-by-star polygon)", () => {
+  it("preserves slot 9 (id: constellation) metadata and builds well-spaced polygon vertices", () => {
     const slot9 = STYLES_CATALOG[8];
     expect(slot9.id).toBe("constellation");
     expect(slot9.name).toBe("Constellation");
@@ -19,85 +19,89 @@ describe("constellationLayout (Natural Astronomical Curves)", () => {
 
     const doc = buildDemoDocument("constellation");
     const words = computeActiveFrame(doc, 200).words;
-    const plan = computeConstellationPlan(words, 2, 0, "Prev sky", "Next blue", "hero");
+    const plan = computeConstellationPlan(words, 2, 0, "hero");
 
     expect(plan.nodes.length).toBeGreaterThanOrEqual(4);
     expect(plan.edges.length).toBe(plan.nodes.length - 1);
-    expect(plan.prevHintText).toBe("Prev sky");
-    expect(plan.nextHintText).toBe("Next blue");
 
-    // Monotonic left-to-right reading flow with smooth non-zigzag slope changes
-    let directionFlipCount = 0;
-    let prevSign = 0;
-    for (let i = 1; i < plan.nodes.length; i++) {
-      const prev = plan.nodes[i - 1];
-      const cur = plan.nodes[i];
-      expect(cur.nx).toBeGreaterThan(prev.nx);
-      const dy = cur.ny - prev.ny;
-      const sign = Math.abs(dy) < 0.04 ? 0 : dy > 0 ? 1 : -1;
-      if (sign !== 0 && prevSign !== 0 && sign !== prevSign) {
-        directionFlipCount += 1;
+    // Every pair of distinct star nodes keeps clean spatial separation without collisions
+    for (let i = 0; i < plan.nodes.length; i++) {
+      expect(plan.nodes[i].nx).toBeGreaterThanOrEqual(0.16);
+      expect(plan.nodes[i].nx).toBeLessThanOrEqual(0.84);
+      expect(plan.nodes[i].ny).toBeGreaterThanOrEqual(0.22);
+      expect(plan.nodes[i].ny).toBeLessThanOrEqual(0.78);
+      for (let j = i + 1; j < plan.nodes.length; j++) {
+        const d = Math.hypot(plan.nodes[i].nx - plan.nodes[j].nx, plan.nodes[i].ny - plan.nodes[j].ny);
+        expect(d).toBeGreaterThanOrEqual(0.11);
       }
-      if (sign !== 0) prevSign = sign;
     }
-    // Natural arch / dipper / crescent / galaxy curve flips vertical slope at most once (apex/valley)
-    expect(directionFlipCount).toBeLessThanOrEqual(1);
   });
 
-  it("evaluates exact curved Quadratic Bezier arcs and De Casteljau comet splits", () => {
-    const seg = buildCurvedEdgeSegment(100, 120, 260, 80, 260);
-    expect(seg.cx).not.toBe(100);
-    expect(splitQuadraticBezier(seg, 0)).toMatchObject({ px: 100, py: 120 });
-    expect(splitQuadraticBezier(seg, 1)).toMatchObject({ px: 260, py: 80 });
-    const mid = splitQuadraticBezier(seg, 0.5);
-    expect(mid.px).toBeGreaterThan(100);
-    expect(mid.px).toBeLessThan(260);
-  });
+  it("produces crisp underdamped bounce overshoot on word strike and fast beam shoot lead-in", () => {
+    expect(evalConstellationBounce(0, false)).toBeCloseTo(0.42, 2);
+    const peak = evalConstellationBounce(85, false);
+    expect(peak).toBeGreaterThan(1.06);
+    expect(evalConstellationBounce(310, false)).toBe(1);
+    expect(evalConstellationBounce(10, true)).toBe(1);
 
-  it("shoots comet anticipation beam slightly before next star word onset", () => {
     const doc = buildDemoDocument("constellation");
     const words = computeActiveFrame(doc, 0).words;
-    const plan = computeConstellationPlan(words, 0, 0, null, null, "overlay");
-    const n0 = plan.nodes[0];
+    const plan = computeConstellationPlan(words, 0, 0, "overlay");
     const n1 = plan.nodes[1];
 
-    const early = computeConstellationEdgeMotion(n0, n1, n0.startMs + 5, false);
-    expect(early.litFraction).toBe(0);
-    expect(early.cometT).toBeNull();
+    // Hidden well before n1.startMs
+    const early = computeConstellationEdgeShot(n1, n1.startMs - 200, "overlay", false);
+    expect(early.visible).toBe(false);
 
-    const anticipation = computeConstellationEdgeMotion(n0, n1, n1.startMs - 50, false);
-    expect(anticipation.litFraction).toBeGreaterThan(0.2);
-    expect(anticipation.litFraction).toBeLessThan(1);
-    expect(anticipation.cometT).not.toBeNull();
-
-    const settled = computeConstellationEdgeMotion(n0, n1, n1.endMs + 20, false);
-    expect(settled.litFraction).toBe(1);
-    expect(settled.cometT).toBeNull();
+    // Shooting fast straight line just prior to strike
+    const midShot = computeConstellationEdgeShot(n1, n1.startMs - 40, "overlay", false);
+    expect(midShot.visible).toBe(true);
+    expect(midShot.drawFrac).toBeGreaterThan(0.3);
+    expect(midShot.drawFrac).toBeLessThan(1);
   });
 
-  it("pans camera gently toward active star and keeps card layout safely padded", () => {
+  it("hides future stars until activation, rings active star, and shrinks past stars softly", () => {
     const doc = buildDemoDocument("constellation");
     const words = computeActiveFrame(doc, 0).words;
-    const plan = computeConstellationPlan(words, 0, 0, null, null, "hero");
+    const plan = computeConstellationPlan(words, 0, 0, "overlay");
+    const n0 = plan.nodes[0];
+    const n2 = plan.nodes[2];
+
+    // Future star hidden until beam arrival
+    const future = computeConstellationNodeVisual(n2, n0.startMs, false, "overlay", false);
+    expect(future.visible).toBe(false);
+
+    // Active star illuminates circular ring + full opaque bold bounce
+    const active = computeConstellationNodeVisual(n0, n0.startMs + 85, true, "overlay", false);
+    expect(active.visible).toBe(true);
+    expect(active.ringAlpha).toBeGreaterThan(0.7);
+    expect(active.wordScale).toBeGreaterThan(1.04);
+
+    // Past star shrinks softly to receded constellation size (~0.56) and hides ring
+    const past = computeConstellationNodeVisual(n0, n0.endMs + 400, false, "overlay", false);
+    expect(past.visible).toBe(true);
+    expect(past.wordScale).toBeLessThan(0.62);
+    expect(past.wordOpacity).toBeLessThan(0.55);
+    expect(past.ringAlpha).toBe(0);
+  });
+
+  it("tracks telescope camera smoothly and freezes deterministically in reducedMotion or card mode", () => {
+    const doc = buildDemoDocument("constellation");
+    const words = computeActiveFrame(doc, 0).words;
+    const plan = computeConstellationPlan(words, 0, 0, "hero");
     const first = plan.nodes[0];
-    const last = plan.nodes[plan.nodes.length - 1];
-
-    const camFirst = computeConstellationCameraTarget(first, false, "hero");
-    const camLast = computeConstellationCameraTarget(last, false, "hero");
-    expect(camFirst.x).toBeGreaterThan(0);
-    expect(camLast.x).toBeLessThan(0);
-
-    const cardPlan = computeConstellationPlan(words, 2, 0, null, null, "card");
-    for (const node of cardPlan.nodes) {
-      expect(node.ny).toBeGreaterThanOrEqual(0.37);
-      expect(node.ny).toBeLessThanOrEqual(0.66);
-    }
 
     expect(computeConstellationCameraTarget(first, true, "hero")).toEqual({ x: 0, y: 0 });
     expect(computeConstellationCameraTarget(first, false, "card")).toEqual({ x: 0, y: 0 });
 
-    const dust = buildAmbientDustStars(20);
-    expect(dust).toHaveLength(20);
-    expect(dust.every((d) => d.nx >= 0 && d.nx <= 1 && d.ny >= 0 && d.ny <= 1)).toBe(true);
+    const cardPlan = computeConstellationPlan(words, 1, 0, "card");
+    expect(cardPlan.nodes.length).toBeLessThanOrEqual(4);
+    for (const node of cardPlan.nodes) {
+      expect(node.ny).toBeGreaterThanOrEqual(0.30);
+      expect(node.ny).toBeLessThanOrEqual(0.72);
+    }
+
+    const dust = buildAmbientDustStars(18);
+    expect(dust).toHaveLength(18);
   });
 });

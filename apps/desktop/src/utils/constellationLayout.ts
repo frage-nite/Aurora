@@ -1,13 +1,6 @@
-import { isConnectorWord } from "./shipWallLayout";
-import { TimedWord, chunkPhraseWords } from "./wordSync";
+import { TimedWord } from "./wordSync";
 
 export type ConstellationStageMode = "hero" | "card" | "overlay";
-
-export type ConstellationCurveFamily =
-  | "arch"
-  | "crescent"
-  | "dipper"
-  | "galaxy_wing";
 
 export interface ConstellationStarNode {
   index: number;
@@ -17,47 +10,42 @@ export interface ConstellationStarNode {
   active: boolean;
   passed: boolean;
   progress: number;
-  /** Normalized horizontal anchor [0.10 .. 0.90] in left-to-right reading order. */
+  /** Normalized horizontal coordinate [0.16 .. 0.84]. */
   nx: number;
-  /** Normalized vertical anchor along natural astronomical curve (non-zigzag). */
+  /** Normalized vertical coordinate [0.22 .. 0.78]. */
   ny: number;
-  /** Places word label cleanly clear of neighbors without distorting star curve geometry. */
+  /** Places label outside connecting beam angles ("top" = -1, "bottom" = +1). */
   labelDir: -1 | 1;
-  /** Expressive Fraunces italic display word vs clean crisp sans orbital label. */
-  isHeroWord: boolean;
 }
 
 export interface ConstellationPlan {
   chunkIndex: number;
-  family: ConstellationCurveFamily;
   nodes: ConstellationStarNode[];
   edges: Array<{ from: number; to: number }>;
-  prevHintText: string | null;
-  nextHintText: string | null;
 }
 
-export interface ConstellationEdgeMotion {
-  litFraction: number;
-  cometT: number | null;
+export interface ConstellationNodeVisual {
+  visible: boolean;
+  /** Word pop & settle scale driven smoothly per frame without React re-renders. */
+  wordScale: number;
+  wordOpacity: number;
+  wordOffsetY: number;
+  /** Concave 4-point star scale & glow. */
+  starRadius: number;
+  starAlpha: number;
+  /** Thin glowing circular halo ring around active/recently-lit star. */
+  ringRadius: number;
+  ringAlpha: number;
 }
 
-export interface QuadraticSegment {
-  ax: number;
-  ay: number;
-  cx: number;
-  cy: number;
-  bx: number;
-  by: number;
+export interface ConstellationEdgeShot {
+  visible: boolean;
+  /** Beam shoot progress [0..1] from previous star center to next star center. */
+  drawFrac: number;
+  alpha: number;
 }
 
-const FAMILIES: ConstellationCurveFamily[] = [
-  "arch",
-  "dipper",
-  "crescent",
-  "galaxy_wing",
-];
-
-function hashChunkSeed(text: string, salt: number): number {
+function hashSeed(text: string, salt: number): number {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -66,253 +54,364 @@ function hashChunkSeed(text: string, salt: number): number {
   return h >>> 0;
 }
 
-/**
- * Evaluates normalized vertical trajectory (`0..1`) along a natural star-chart silhouette
- * with smooth directional continuity (zero harsh alternating sawtooth zig-zag).
- */
-function sampleNaturalCurveNy(
-  family: ConstellationCurveFamily,
-  t: number,
-  mode: ConstellationStageMode
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
 ): number {
-  const amp = mode === "card" ? 0.52 : 1.0;
-  let rel = 0; // relative displacement [-0.20 .. +0.20] around celestial horizon 0.50
-
-  switch (family) {
-    case "arch": {
-      // Single parabolic dome arc sweeping cleanly upward toward center apex
-      rel = 0.14 - Math.sin(t * Math.PI) * 0.33;
-      break;
-    }
-    case "crescent": {
-      // Gentle open lunar valley bowl sweeping downward then lifting smoothly
-      rel = -0.15 + Math.sin(t * Math.PI) * 0.32;
-      break;
-    }
-    case "dipper": {
-      // Shallow horizontal constellation bowl that rises smoothly up the tail handle
-      if (t < 0.52) {
-        rel = 0.13 + Math.sin((t / 0.52) * Math.PI) * 0.05;
-      } else {
-        const u = (t - 0.52) / 0.48;
-        rel = 0.13 - Math.pow(u, 0.85) * 0.33;
-      }
-      break;
-    }
-    case "galaxy_wing": {
-      // Smooth sweeping diagonal galaxy trajectory (bottom-left -> subtle wave -> upper-right)
-      rel = 0.18 - t * 0.37 - Math.sin(t * Math.PI * 1.35) * 0.045;
-      break;
-    }
-  }
-
-  const ny = 0.5 + rel * amp;
-  const minNy = mode === "card" ? 0.37 : 0.27;
-  const maxNy = mode === "card" ? 0.66 : 0.74;
-  return Math.max(minNy, Math.min(maxNy, ny));
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
 }
 
 /**
- * Generates an organic celestial constellation layout where stars trace sweeping orbital arcs,
- * crescent bowls, dippers, or diagonal galaxy wings—never harsh zig-zag triangles.
+ * Splits a long lyric line (>10 words) into large persistent constellation chapters (up to 10 stars)
+ * matching the sprawling multi-directional star clusters in the reference video.
+ */
+function sliceConstellationChapter(
+  words: TimedWord[],
+  activeWordIndex: number,
+  maxStars: number
+): { chunkIndex: number; slice: TimedWord[] } {
+  if (words.length <= maxStars) {
+    return { chunkIndex: 0, slice: words };
+  }
+  const idx = Math.max(0, Math.min(words.length - 1, activeWordIndex));
+  const chunkIndex = Math.floor(idx / maxStars);
+  const start = chunkIndex * maxStars;
+  return { chunkIndex, slice: words.slice(start, start + maxStars) };
+}
+
+/**
+ * Generates an organic multi-directional constellation polygon matching the reference video:
+ * stars spread organically across 2D space with guaranteed clearance from earlier stars & segments.
  */
 export function computeConstellationPlan(
   words: TimedWord[],
   activeWordIndex: number,
   lineIndex: number,
-  prevLineText: string | null,
-  nextLineText: string | null,
   mode: ConstellationStageMode
 ): ConstellationPlan {
-  const family = FAMILIES[Math.abs(lineIndex) % FAMILIES.length];
-
   if (words.length === 0) {
-    return {
-      chunkIndex: 0,
-      family,
-      nodes: [],
-      edges: [],
-      prevHintText: prevLineText,
-      nextHintText: nextLineText,
-    };
+    return { chunkIndex: 0, nodes: [], edges: [] };
   }
 
-  const chunk = chunkPhraseWords(
-    words,
-    activeWordIndex,
-    mode === "card" ? 5 : 6,
-    mode === "card" ? 30 : 44
+  let chunkIndex = 0;
+  let slice: TimedWord[];
+  if (mode === "card") {
+    const end = Math.min(words.length, Math.max(3, activeWordIndex + 1));
+    const start = Math.max(0, end - 3);
+    slice = words.slice(start, end);
+    chunkIndex = start;
+  } else {
+    const chapter = sliceConstellationChapter(words, activeWordIndex, 10);
+    chunkIndex = chapter.chunkIndex;
+    slice = chapter.slice;
+  }
+
+  const seed = hashSeed(
+    slice.map((w) => w.text).join(" "),
+    lineIndex * 149 + chunkIndex * 43
   );
 
-  const chosenFamily =
-    FAMILIES[Math.abs(lineIndex + chunk.chunkIndex) % FAMILIES.length];
-  const count = chunk.words.length;
-  const seed = hashChunkSeed(
-    chunk.words.map((w) => w.text).join(" "),
-    lineIndex * 131 + chunk.chunkIndex * 37
-  );
+  const minX = mode === "card" ? 0.24 : 0.16;
+  const maxX = mode === "card" ? 0.72 : 0.84;
+  const minY = mode === "card" ? 0.40 : 0.22;
+  const maxY = mode === "card" ? 0.72 : 0.78;
 
-  const weights = chunk.words.map((w) => Math.max(4, Math.min(13, w.text.length + 2)));
-  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-  let cursorW = 0;
+  const placed: Array<{ nx: number; ny: number; w: TimedWord }> = [];
+  const startX = minX + ((seed & 255) / 255) * (mode === "card" ? 0.16 : 0.24);
+  const startY = minY + (((seed >> 8) & 255) / 255) * (maxY - minY) * 0.85;
+  placed.push({ nx: startX, ny: startY, w: slice[0] });
 
-  const xMin = mode === "card" ? 0.14 : 0.11;
-  const xSpan = mode === "card" ? 0.72 : 0.78;
+  // Bias initial heading steeply upward or downward so constellations span sky height like 12-52-43.mp4
+  const startDown = ((seed >> 16) & 1) === 0;
+  let prevAngle = (startDown ? 1 : -1) * (Math.PI * 0.34 + (((seed >> 17) & 15) / 15) * 0.36);
 
-  const nodes: ConstellationStarNode[] = chunk.words.map((w, i) => {
-    const centerFrac = (cursorW + weights[i] * 0.5) / totalWeight;
-    cursorW += weights[i];
-    const t = count <= 1 ? 0.5 : i / (count - 1);
-    const nx =
-      count === 1
-        ? 0.5
-        : Math.max(xMin, Math.min(1 - xMin, xMin + centerFrac * xSpan));
+  for (let i = 1; i < slice.length; i++) {
+    const prev = placed[i - 1];
+    let bestX = prev.nx + 0.16;
+    let bestY = prev.ny;
+    let bestScore = -1e9;
+    let bestAngle = prevAngle;
 
-    const microJitter =
-      ((((seed >> ((i * 5) % 24)) & 7) / 7 - 0.5) * (mode === "card" ? 0.015 : 0.028));
-    const ny = sampleNaturalCurveNy(chosenFamily, t, mode) + microJitter;
-    const minNy = mode === "card" ? 0.37 : 0.27;
-    const maxNy = mode === "card" ? 0.66 : 0.74;
-    const clampedNy = Math.max(minNy, Math.min(maxNy, ny));
+    const stepCandidates = [
+      mode === "card" ? 0.18 : 0.215 + (((seed >> (i * 2)) & 3) * 0.02),
+      mode === "card" ? 0.15 : 0.175,
+      mode === "card" ? 0.22 : 0.255,
+    ];
 
-    const cleanLen = w.text.replace(/[^a-z0-9]/gi, "").length;
-    const isHeroWord = count <= 2 || (!isConnectorWord(w.text) && cleanLen >= 4);
+    // Aspect-balanced Y step so polygons form deep vertical & diagonal geometry even inside wide overlays
+    const aspectYScale = mode === "card" ? 1.15 : 1.32;
 
-    // Default label side lies cleanly outside the orbital curve belly
-    let labelDir: -1 | 1;
-    if (chosenFamily === "arch") {
-      labelDir = clampedNy <= 0.45 ? -1 : 1;
-    } else if (chosenFamily === "crescent") {
-      labelDir = clampedNy >= 0.52 ? 1 : -1;
-    } else {
-      labelDir = clampedNy <= 0.48 ? -1 : 1;
+    for (const stepDist of stepCandidates) {
+      for (let c = 0; c < 24; c++) {
+        const rel = ((c % 2 === 0 ? 1 : -1) * Math.ceil(c / 2) * Math.PI) / 12;
+        const candAng = prevAngle + rel + (((seed >> ((i + c) % 24)) & 3) - 1.5) * 0.05;
+        const cx = prev.nx + Math.cos(candAng) * stepDist;
+        const cy = prev.ny + Math.sin(candAng) * stepDist * aspectYScale;
+
+        if (cx < minX || cx > maxX || cy < minY || cy > maxY) {
+          continue;
+        }
+
+        let minNodeDist = 1e9;
+        for (let j = 0; j < placed.length; j++) {
+          minNodeDist = Math.min(minNodeDist, Math.hypot(cx - placed[j].nx, cy - placed[j].ny));
+        }
+        if (minNodeDist < 0.125) {
+          continue;
+        }
+
+        let minSegDist = 1e9;
+        for (let j = 1; j < placed.length - 1; j++) {
+          minSegDist = Math.min(
+            minSegDist,
+            pointToSegmentDist(
+              cx,
+              cy,
+              placed[j - 1].nx,
+              placed[j - 1].ny,
+              placed[j].nx,
+              placed[j].ny
+            )
+          );
+        }
+
+        // Reward rich diagonal/vertical polygon bends & avoid shallow horizontal flatlines
+        const verticalSpan = Math.abs(cy - prev.ny);
+        const turnDelta = Math.abs(Math.sin(candAng - prevAngle));
+        const flatPenalty = verticalSpan < 0.09 ? -0.35 : 0;
+        const centerBias = -Math.hypot(cx - 0.5, cy - 0.5) * 0.06;
+        const score =
+          Math.min(minNodeDist, 0.29) * 3.1 +
+          Math.min(minSegDist, 0.22) * 1.6 +
+          verticalSpan * 1.25 +
+          turnDelta * 0.22 +
+          flatPenalty +
+          centerBias;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = cx;
+          bestY = cy;
+          bestAngle = candAng;
+        }
+      }
+      if (bestScore > -1e8) {
+        break;
+      }
     }
 
+    // Coarse grid fallback if every radial sample was crowded
+    if (bestScore <= -1e8) {
+      for (let gx = 0; gx < 9; gx++) {
+        for (let gy = 0; gy < 7; gy++) {
+          const cx = minX + (gx / 8) * (maxX - minX);
+          const cy = minY + (gy / 6) * (maxY - minY);
+          let minNodeDist = 1e9;
+          for (let j = 0; j < placed.length; j++) {
+            minNodeDist = Math.min(minNodeDist, Math.hypot(cx - placed[j].nx, cy - placed[j].ny));
+          }
+          if (minNodeDist > bestScore) {
+            bestScore = minNodeDist;
+            bestX = cx;
+            bestY = cy;
+            bestAngle = Math.atan2(cy - prev.ny, cx - prev.nx);
+          }
+        }
+      }
+    }
+
+    bestX = Math.max(minX, Math.min(maxX, bestX));
+    bestY = Math.max(minY, Math.min(maxY, bestY));
+    prevAngle = bestAngle;
+    placed.push({ nx: bestX, ny: bestY, w: slice[i] });
+  }
+
+  // Choose outward label placement per vertex opposite connected beam directions
+  const nodes: ConstellationStarNode[] = placed.map((pt, i) => {
+    let neighborDy = 0;
+    if (i > 0) neighborDy += placed[i - 1].ny - pt.ny;
+    if (i < placed.length - 1) neighborDy += placed[i + 1].ny - pt.ny;
+    const labelDir: -1 | 1 =
+      pt.ny < minY + 0.08 ? 1 : pt.ny > maxY - 0.08 ? -1 : neighborDy >= 0 ? -1 : 1;
+
     return {
-      index: w.index,
-      text: w.text,
-      startMs: w.startMs,
-      endMs: w.endMs,
-      active: w.active,
-      passed: w.passed,
-      progress: w.progress,
-      nx,
-      ny: clampedNy,
+      index: pt.w.index,
+      text: pt.w.text,
+      startMs: pt.w.startMs,
+      endMs: pt.w.endMs,
+      active: pt.w.active,
+      passed: pt.w.passed,
+      progress: pt.w.progress,
+      nx: pt.nx,
+      ny: pt.ny,
       labelDir,
-      isHeroWord,
     };
   });
-
-  // Prevent adjacent labels at close y-heights from crowding horizontally
-  for (let i = 1; i < nodes.length; i++) {
-    const prev = nodes[i - 1];
-    const cur = nodes[i];
-    const closeX = cur.nx - prev.nx < 0.16;
-    const closeY = Math.abs(cur.ny - prev.ny) < 0.11;
-    if (closeX && closeY && cur.labelDir === prev.labelDir) {
-      cur.labelDir = (prev.labelDir === -1 ? 1 : -1) as -1 | 1;
-    }
-  }
 
   const edges: Array<{ from: number; to: number }> = [];
   for (let i = 1; i < nodes.length; i++) {
     edges.push({ from: i - 1, to: i });
   }
 
+  return { chunkIndex, nodes, edges };
+}
+
+/**
+ * Critically tuned underdamped bounce curve matching the crisp pop & settle in 12-52-43.mp4:
+ * rises swiftly from 0.42 -> ~1.16 peak at ~85ms -> 0.96 -> 1.0 settle by 280ms.
+ */
+export function evalConstellationBounce(
+  elapsedMs: number,
+  reducedMotion = false
+): number {
+  if (reducedMotion) return 1;
+  if (elapsedMs <= 0) return 0.42;
+  if (elapsedMs >= 290) return 1;
+  const t = elapsedMs / 290;
+  const decay = Math.exp(-3.45 * t);
+  const wave = Math.cos(t * Math.PI * 2.5);
+  return Math.max(0.42, 1 - 0.58 * decay * wave);
+}
+
+/**
+ * Evaluates exact visual state (`wordScale`, `wordOpacity`, `starRadius`, `ringRadius`, `ringAlpha`)
+ * for every star node at arbitrary playback timestamp `posMs` cleanly inside VSync RAF.
+ */
+export function computeConstellationNodeVisual(
+  node: ConstellationStarNode,
+  posMs: number,
+  isCurrentActive: boolean,
+  mode: ConstellationStageMode,
+  reducedMotion: boolean
+): ConstellationNodeVisual {
+  const starScaleBase = mode === "card" ? 0.58 : 1;
+
+  if (mode === "card") {
+    const lit = isCurrentActive || node.active || node.passed || posMs >= node.startMs;
+    if (!lit) {
+      return {
+        visible: false,
+        wordScale: 0.4,
+        wordOpacity: 0,
+        wordOffsetY: 0,
+        starRadius: 0,
+        starAlpha: 0,
+        ringRadius: 0,
+        ringAlpha: 0,
+      };
+    }
+    return isCurrentActive || node.active
+      ? {
+          visible: true,
+          wordScale: 1,
+          wordOpacity: 1,
+          wordOffsetY: 0,
+          starRadius: 14.5 * starScaleBase,
+          starAlpha: 1,
+          ringRadius: 18 * starScaleBase,
+          ringAlpha: 0.92,
+        }
+      : {
+          visible: true,
+          wordScale: 0.52,
+          wordOpacity: 0.44,
+          wordOffsetY: 0,
+          starRadius: 7.2 * starScaleBase,
+          starAlpha: 0.48,
+          ringRadius: 0,
+          ringAlpha: 0,
+        };
+  }
+
+  // Upcoming stars are hidden cleanly until ~30ms before beam arrival (exact 12-52-43.mp4 feel)
+  const revealStart = node.startMs - (reducedMotion ? 0 : 30);
+  if (posMs < revealStart && !isCurrentActive && !node.passed) {
+    return {
+      visible: false,
+      wordScale: 0.42,
+      wordOpacity: 0,
+      wordOffsetY: 0,
+      starRadius: 0,
+      starAlpha: 0,
+      ringRadius: 0,
+      ringAlpha: 0,
+    };
+  }
+
+  const elapsed = Math.max(0, posMs - node.startMs);
+  const bounce = evalConstellationBounce(elapsed, reducedMotion);
+
+  if (isCurrentActive) {
+    const enterAlpha = reducedMotion ? 1 : Math.min(1, (posMs - revealStart) / 85);
+    return {
+      visible: true,
+      wordScale: bounce,
+      wordOpacity: enterAlpha,
+      wordOffsetY: reducedMotion ? 0 : (1 - Math.min(1, elapsed / 180)) * 5,
+      starRadius: 14.2 * Math.max(0.5, bounce),
+      starAlpha: enterAlpha,
+      ringRadius: 18.0 * (0.72 + 0.28 * bounce),
+      ringAlpha: 0.92 * enterAlpha,
+    };
+  }
+
+  // Smoothly shrink & dim previously sung stars cleanly into persistent background starlight
+  const sinceEnd = Math.max(0, posMs - node.endMs);
+  const settleT = reducedMotion ? 1 : Math.min(1, sinceEnd / 260);
+  const easedSettle = 1 - Math.pow(1 - settleT, 2.2);
+
   return {
-    chunkIndex: chunk.chunkIndex,
-    family: chosenFamily,
-    nodes,
-    edges,
-    prevHintText:
-      chunk.chunkIndex > 0
-        ? chunk.prevWords.map((w) => w.text).join(" ")
-        : prevLineText,
-    nextHintText: nextLineText,
+    visible: true,
+    wordScale: 1 - easedSettle * 0.50, // settles cleanly to 0.50 like reference past stars
+    wordOpacity: 1 - easedSettle * 0.58, // settles cleanly to 0.42
+    wordOffsetY: 0,
+    starRadius: 14.2 - easedSettle * 6.8, // settles cleanly to ~7.4px
+    starAlpha: 0.96 - easedSettle * 0.46,
+    ringRadius: 18.0 + easedSettle * 3.5,
+    ringAlpha: Math.max(0, 0.88 * (1 - easedSettle)),
   };
 }
 
 /**
- * Computes a gentle curved Quadratic Bezier filament between two adjacent stars,
- * curving harmoniously away from the celestial center rather than straight ruler chords.
+ * Evaluates fast straight connecting beam shooting from previous star center into new star center.
  */
-export function buildCurvedEdgeSegment(
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  stageHeight: number
-): QuadraticSegment {
-  const midX = (ax + bx) * 0.5;
-  const midY = (ay + by) * 0.5;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const dist = Math.hypot(dx, dy);
-  const bowDir = midY <= stageHeight * 0.5 ? -1 : 1;
-  const sag = Math.min(26, dist * 0.12) * bowDir;
-  // Normal perpendicular to segment directed along global arch convexity
-  const nx = -dy / Math.max(1, dist);
-  const ny = dx / Math.max(1, dist);
-  const align = ny * sag >= 0 ? 1 : -1;
-  return {
-    ax,
-    ay,
-    cx: midX + nx * sag * align * 0.35,
-    cy: midY + Math.abs(ny) * sag,
-    bx,
-    by,
-  };
-}
-
-/** Evaluates sub-arc `[0..t]` and endpoint `(px, py)` along a Quadratic Bezier via De Casteljau split. */
-export function splitQuadraticBezier(
-  seg: QuadraticSegment,
-  t: number
-): { c1x: number; c1y: number; px: number; py: number } {
-  const u = Math.max(0, Math.min(1, t));
-  const c1x = seg.ax + (seg.cx - seg.ax) * u;
-  const c1y = seg.ay + (seg.cy - seg.ay) * u;
-  const m2x = seg.cx + (seg.bx - seg.cx) * u;
-  const m2y = seg.cy + (seg.by - seg.cy) * u;
-  const px = c1x + (m2x - c1x) * u;
-  const py = c1y + (m2y - c1y) * u;
-  return { c1x, c1y, px, py };
-}
-
-/**
- * Evaluates comet filament anticipation and lit edge fraction between two sequential star nodes.
- */
-export function computeConstellationEdgeMotion(
-  fromNode: ConstellationStarNode,
+export function computeConstellationEdgeShot(
   toNode: ConstellationStarNode,
   posMs: number,
+  mode: ConstellationStageMode,
   reducedMotion: boolean
-): ConstellationEdgeMotion {
-  if (posMs >= toNode.endMs) {
-    return { litFraction: 1, cometT: null };
-  }
-  if (posMs >= toNode.startMs) {
-    const activeProg = Math.min(
-      1,
-      (posMs - toNode.startMs) / Math.max(90, toNode.endMs - toNode.startMs)
-    );
-    const cometFade = !reducedMotion && activeProg < 0.35 ? 1 : null;
-    return { litFraction: 1, cometT: cometFade };
+): ConstellationEdgeShot {
+  if (mode === "card") {
+    const shown = toNode.active || toNode.passed || posMs >= toNode.startMs;
+    return { visible: shown, drawFrac: shown ? 1 : 0, alpha: shown ? 0.58 : 0 };
   }
 
-  const leadWindow = Math.max(140, Math.min(480, (toNode.startMs - fromNode.startMs) * 0.68));
-  const travelStart = toNode.startMs - leadWindow;
-  if (posMs <= travelStart || reducedMotion) {
-    return { litFraction: 0, cometT: null };
+  const beamStart = toNode.startMs - (reducedMotion ? 0 : 75);
+  if (posMs <= beamStart) {
+    return { visible: false, drawFrac: 0, alpha: 0 };
   }
+  const drawDur = reducedMotion ? 1 : 95;
+  const raw = Math.max(0, Math.min(1, (posMs - beamStart) / drawDur));
+  const drawFrac = 1 - Math.pow(1 - raw, 2.4);
 
-  const rawT = Math.max(0, Math.min(1, (posMs - travelStart) / leadWindow));
-  const eased = 1 - Math.pow(1 - rawT, 2.4);
-  return { litFraction: eased, cometT: eased };
+  const sinceEnd = Math.max(0, posMs - toNode.endMs);
+  const dimT = reducedMotion ? 1 : Math.min(1, sinceEnd / 320);
+  const alpha = 0.88 - dimT * 0.48; // bright 0.88 on strike -> settles to 0.40 hairline thread
+
+  return { visible: true, drawFrac, alpha };
 }
 
 /**
- * Computes continuous telescope camera pan offset (`px`) centering gently toward the active star.
+ * Smooth telescope camera centering subtly toward the newly lit star so growing polygons stay centered.
  */
 export function computeConstellationCameraTarget(
   activeNode: ConstellationStarNode | undefined,
@@ -322,16 +421,16 @@ export function computeConstellationCameraTarget(
   if (reducedMotion || mode === "card" || !activeNode) {
     return { x: 0, y: 0 };
   }
-  const strengthX = mode === "hero" ? 32 : 42;
-  const strengthY = mode === "hero" ? 14 : 18;
+  const strengthX = mode === "hero" ? 56 : 72;
+  const strengthY = mode === "hero" ? 32 : 42;
   return {
     x: -(activeNode.nx - 0.5) * strengthX,
     y: -(activeNode.ny - 0.5) * strengthY,
   };
 }
 
-/** Generates deterministic ambient stardust coordinates. */
-export function buildAmbientDustStars(count = 24): Array<{
+/** Deterministic faint micro-starfield dust specks. */
+export function buildAmbientDustStars(count = 20): Array<{
   nx: number;
   ny: number;
   radius: number;
@@ -346,13 +445,13 @@ export function buildAmbientDustStars(count = 24): Array<{
     depth: number;
   }> = [];
   for (let i = 0; i < count; i++) {
-    const h = hashChunkSeed(`dust-${i}`, i * 7919);
+    const h = hashSeed(`dust-${i}`, i * 7919);
     out.push({
       nx: ((h & 1023) / 1023) * 0.94 + 0.03,
       ny: (((h >> 10) & 1023) / 1023) * 0.9 + 0.05,
-      radius: 0.7 + (((h >> 20) & 15) / 15) * 1.35,
+      radius: 0.55 + (((h >> 20) & 15) / 15) * 1.0,
       phase: (((h >> 24) & 255) / 255) * Math.PI * 2,
-      depth: 0.35 + (((h >> 16) & 15) / 15) * 0.55,
+      depth: 0.3 + (((h >> 16) & 15) / 15) * 0.45,
     });
   }
   return out;

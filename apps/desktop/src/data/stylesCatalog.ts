@@ -151,16 +151,16 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     id: "constellation",
     category: "Motion scenes",
     name: "Constellation",
-    description: "Celestial star map with comet-beam trajectories & orbital camera pan.",
+    description: "Each line traced as a constellation, star by star.",
     heroGradient:
       "radial-gradient(circle at 82% 52%, rgba(124, 108, 178, 0.56) 0%, transparent 46%), radial-gradient(circle at 36% 42%, rgba(30, 34, 106, 0.92) 0%, #101342 64%, #06071b 100%)",
     cardGradient:
       "radial-gradient(circle at 88% 64%, rgba(136, 120, 192, 0.62) 0%, transparent 52%), linear-gradient(135deg, #171a52 0%, #292d72 56%, #24214e 100%)",
     accentHex: "#bae6fd",
     demoLines: [
-      "Call my name up to stars",
-      "When the sky turns midnight blue",
-      "Supernova drifting toward our home",
+      "Call me up when the stars come out",
+      "We could drive till the road runs dry",
+      "Hold the sky till the morning shines",
     ],
   },
   {
