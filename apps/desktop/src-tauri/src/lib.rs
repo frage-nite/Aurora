@@ -774,6 +774,7 @@ fn sync_windows_for_state(
             .skip_taskbar(true)
             .shadow(false)
             .resizable(false)
+            .focusable(false)
             .inner_size(440.0, 128.0)
             .build()
             {

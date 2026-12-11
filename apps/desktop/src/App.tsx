@@ -250,6 +250,9 @@ export const App: React.FC = () => {
   const targetAudioRef = useRef<AudioFeatures>(INITIAL_STATE.audioFeatures);
   const liveClockAnchorRef = useRef<LiveClockAnchor | null>(null);
   const overlaySemanticKeyRef = useRef<string>("");
+  const latestPrefsRef = useRef<UserPreferences>(INITIAL_STATE.preferences);
+  const prefsRevisionRef = useRef<number>(0);
+  const prefsPendingRef = useRef<number>(0);
   const nowPlayingPllRef = useRef<PlaybackClockPll>({
     smoothedPosMs: 0,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
@@ -320,6 +323,7 @@ export const App: React.FC = () => {
         if (view === "lyrics") {
           overlaySemanticKeyRef.current = computeOverlaySemanticKey(snap);
         }
+        latestPrefsRef.current = snap.preferences;
         setAppState(snap);
         setSelectedStyle((snap.preferences.lyricStyle || "ship") as LyricStyleId);
       })
@@ -330,19 +334,29 @@ export const App: React.FC = () => {
       const now = performance.now();
       stateSyncPerfRef.current = now;
       stateSyncEmittedMsRef.current = snap.emittedAtMonotonicMs;
-      syncClockAnchorFromSnap(snap, now);
+
+      // Never overwrite optimistic in-flight preference updates with stale 250ms background polls
+      const keepLocalPrefs = prefsPendingRef.current > 0;
+      const effectiveSnap: AuroraAppState = keepLocalPrefs
+        ? { ...snap, preferences: latestPrefsRef.current }
+        : snap;
+      if (!keepLocalPrefs) {
+        latestPrefsRef.current = snap.preferences;
+      }
+
+      syncClockAnchorFromSnap(effectiveSnap, now);
 
       if (view === "lyrics") {
         // In the live desktop overlay, skip redundant full-tree React re-renders every 250ms
         // when only timeline.positionMs advanced while the track, lyrics, status & prefs stayed unchanged.
-        const semanticKey = computeOverlaySemanticKey(snap);
+        const semanticKey = computeOverlaySemanticKey(effectiveSnap);
         if (semanticKey === overlaySemanticKeyRef.current) {
           return;
         }
         overlaySemanticKeyRef.current = semanticKey;
       }
 
-      setAppState(snap);
+      setAppState(effectiveSnap);
     })
       .then((fn) => {
         unlistenState = fn;
@@ -424,26 +438,37 @@ export const App: React.FC = () => {
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
       const nextPrefs: UserPreferences = {
-        ...appState.preferences,
+        ...latestPrefsRef.current,
         ...patch,
       };
+      latestPrefsRef.current = nextPrefs;
+      const myRevision = ++prefsRevisionRef.current;
+      prefsPendingRef.current += 1;
+
       setAppState((prev) => ({ ...prev, preferences: nextPrefs }));
       if ("__TAURI_INTERNALS__" in window) {
         try {
           const updated = await invoke<AuroraAppState>("update_preferences", {
             preferences: nextPrefs,
           });
-          const now = performance.now();
-          stateSyncPerfRef.current = now;
-          stateSyncEmittedMsRef.current = updated.emittedAtMonotonicMs;
-          syncClockAnchorFromSnap(updated, now);
-          setAppState(updated);
+          if (myRevision === prefsRevisionRef.current) {
+            const now = performance.now();
+            stateSyncPerfRef.current = now;
+            stateSyncEmittedMsRef.current = updated.emittedAtMonotonicMs;
+            latestPrefsRef.current = updated.preferences;
+            syncClockAnchorFromSnap(updated, now);
+            setAppState(updated);
+          }
         } catch (err) {
           showToast(String(err));
+        } finally {
+          prefsPendingRef.current = Math.max(0, prefsPendingRef.current - 1);
         }
+      } else {
+        prefsPendingRef.current = Math.max(0, prefsPendingRef.current - 1);
       }
     },
-    [appState.preferences, showToast]
+    [showToast, syncClockAnchorFromSnap]
   );
 
   const controlMedia = useCallback(
@@ -525,13 +550,14 @@ export const App: React.FC = () => {
 
   const togglePinStyle = useCallback(
     (styleId: string) => {
-      const exists = appState.preferences.pinnedStyles.includes(styleId);
+      const currentPinned = latestPrefsRef.current.pinnedStyles;
+      const exists = currentPinned.includes(styleId);
       const next = exists
-        ? appState.preferences.pinnedStyles.filter((s) => s !== styleId)
-        : [...appState.preferences.pinnedStyles, styleId];
+        ? currentPinned.filter((s) => s !== styleId)
+        : [...currentPinned, styleId];
       void updatePreferences({ pinnedStyles: next });
     },
-    [appState.preferences.pinnedStyles, updatePreferences]
+    [updatePreferences]
   );
 
   const heroStyleDef =

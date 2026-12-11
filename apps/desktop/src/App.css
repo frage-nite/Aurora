@@ -86,28 +86,71 @@ html[data-aurora-view="now-playing"] body {
   left: 0;
   right: 0;
   height: 66px;
-  padding: 14px 28px 0;
+  padding: 12px 14px 0 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   z-index: 40;
-  pointer-events: none;
-}
-
-.studio-topbar > * {
   pointer-events: auto;
 }
 
 .topbar-left,
-.topbar-right {
+.topbar-center-pills,
+.topbar-right-group {
+  position: relative;
+  z-index: 55;
+}
+
+.topbar-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 180px;
 }
 
-.topbar-right {
+.topbar-right-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 180px;
   justify-content: flex-end;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.win-caption-btn {
+  width: 36px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out-ui), color 140ms var(--ease-out-ui);
+}
+
+.win-caption-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.win-caption-btn.is-close:hover {
+  background: #e81123;
+  color: #ffffff;
 }
 
 .brand-wordmark {
@@ -312,7 +355,7 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .popover-right {
-  right: 28px;
+  right: 36px;
 }
 
 .popover-font {

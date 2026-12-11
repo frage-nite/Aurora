@@ -1,15 +1,19 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Activity,
   Check,
+  Minus,
   Music,
   Pause,
   Play,
   RefreshCw,
   SkipBack,
   SkipForward,
+  Square,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { FONT_OPTIONS } from "../data/stylesCatalog";
 import { AuroraAppState, UserPreferences } from "../types/aurora";
@@ -27,7 +31,9 @@ export type ActivePopover =
   | "border"
   | "players";
 
-interface TopBarPopoversProps { ver: (p: ActivePopover) => void;
+interface TopBarPopoversProps {
+  activePopover: ActivePopover;
+  setActivePopover: (p: ActivePopover) => void;
   appState: AuroraAppState;
   onUpdatePrefs: (patch: Partial<UserPreferences>) => void;
   onControlMedia: (action: "play_pause" | "next" | "previous") => void;
@@ -160,8 +166,19 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
 }) => {
   const { preferences: prefs, monitors, arbitrated, palette, audioFeatures, audioSources } =
     appState;
-  const activeColorSlotRef = useRef<1 | 2>(1);
+  const [activeColorSlot, setActiveColorSlot] = useState<1 | 2>(1);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+  const handleMinimize = () => {
+    if (isTauri) void getCurrentWindow().minimize();
+  };
+  const handleToggleMaximize = () => {
+    if (isTauri) void getCurrentWindow().toggleMaximize();
+  };
+  const handleCloseWindow = () => {
+    if (isTauri) void getCurrentWindow().close();
+  };
 
   const togglePopover = (p: ActivePopover) => {
     setActivePopover(activePopover === p ? null : p);
@@ -186,10 +203,10 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   const intensityPct = Math.round(((Math.round(prefs.borderIntensity * 100) - 15) / (100 - 15)) * 100);
 
   return (
-    <header className="studio-topbar">
+    <header className="studio-topbar" data-tauri-drag-region>
       {/* Left Clean Wordmark */}
-      <div className="topbar-left">
-        <span className="brand-wordmark">Aurora</span>
+      <div className="topbar-left" data-tauri-drag-region>
+        <span className="brand-wordmark" data-tauri-drag-region>Aurora</span>
       </div>
 
       {/* Center Clean Floating Glass Capsule */}
@@ -228,9 +245,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
 
         <button
           type="button"
-          className={`glass-pill-btn ${activePopover === "border" ? "is-open" : ""} ${
-            prefs.borderEnabled ? "is-enabled-dot" : ""
-          }`}
+          className={`glass-pill-btn ${activePopover === "border" ? "is-open" : ""} ${prefs.borderEnabled ? "is-enabled-dot" : ""
+            }`}
           onClick={() => togglePopover("border")}
         >
           <span>Border</span>
@@ -238,56 +254,88 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         </button>
       </nav>
 
-      {/* Right Dual Glass Capsules */}
-      <div className="topbar-right">
-        <button
-          type="button"
-          className={`topbar-capsule-btn source-capsule ${
-            activePopover === "players" ? "is-open" : ""
-          }`}
-          onClick={() => togglePopover("players")}
-          title={
-            selectedSession
-              ? `${selectedSession.playerFamily} (${selectedSession.timeline.status})`
-              : "Media players & transport"
-          }
-        >
-          <span className="capsule-icon-badge">
-            <Music size={15} strokeWidth={1.9} />
-            <span
-              className={`badge-dot ${
-                selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
-              }`}
-            />
-          </span>
-          <span className="capsule-label">
-            {selectedSession ? selectedSession.playerFamily : "Players"}
-          </span>
-        </button>
-
-        <div className="topbar-utility-capsule">
+      {/* Right Dual Glass Capsules + Minimal Integrated Caption Controls */}
+      <div className="topbar-right-group">
+        <div className="topbar-right">
           <button
             type="button"
-            className={`capsule-icon-btn ${prefs.audioAnalysisEnabled ? "is-active-audio" : ""}`}
-            onClick={() =>
-              onUpdatePrefs({ audioAnalysisEnabled: !prefs.audioAnalysisEnabled })
-            }
+            className={`topbar-capsule-btn source-capsule ${
+              activePopover === "players" ? "is-open" : ""
+            }`}
+            onClick={() => togglePopover("players")}
             title={
-              prefs.audioAnalysisEnabled
-                ? "Audio sync active (in-memory only)"
-                : "Enable opt-in audio sync"
+              selectedSession
+                ? `${selectedSession.playerFamily} (${selectedSession.timeline.status})`
+                : "Media players & transport"
             }
           >
-            <Activity size={15} strokeWidth={1.9} />
+            <span className="capsule-icon-badge">
+              <Music size={15} strokeWidth={1.9} />
+              <span
+                className={`badge-dot ${
+                  selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
+                }`}
+              />
+            </span>
+            <span className="capsule-label">
+              {selectedSession ? selectedSession.playerFamily : "Players"}
+            </span>
           </button>
 
+          <div className="topbar-utility-capsule">
+            <button
+              type="button"
+              className={`capsule-icon-btn ${prefs.audioAnalysisEnabled ? "is-active-audio" : ""}`}
+              onClick={() =>
+                onUpdatePrefs({ audioAnalysisEnabled: !prefs.audioAnalysisEnabled })
+              }
+              title={
+                prefs.audioAnalysisEnabled
+                  ? "Audio sync active (in-memory only)"
+                  : "Enable opt-in audio sync"
+              }
+            >
+              <Activity size={15} strokeWidth={1.9} />
+            </button>
+
+            <button
+              type="button"
+              className="capsule-icon-btn"
+              onClick={onRefreshSessions}
+              title="Refresh active media players"
+            >
+              <RefreshCw size={14} strokeWidth={1.9} />
+            </button>
+          </div>
+        </div>
+
+        <div className="topbar-win-controls" aria-label="Window controls">
           <button
             type="button"
-            className="capsule-icon-btn"
-            onClick={onRefreshSessions}
-            title="Refresh active media players"
+            className="win-caption-btn"
+            onClick={handleMinimize}
+            title="Minimize"
+            aria-label="Minimize window"
           >
-            <RefreshCw size={14} strokeWidth={1.9} />
+            <Minus size={14} strokeWidth={1.7} />
+          </button>
+          <button
+            type="button"
+            className="win-caption-btn"
+            onClick={handleToggleMaximize}
+            title="Maximize"
+            aria-label="Maximize or restore window"
+          >
+            <Square size={11} strokeWidth={1.7} />
+          </button>
+          <button
+            type="button"
+            className="win-caption-btn is-close"
+            onClick={handleCloseWindow}
+            title="Close"
+            aria-label="Close window"
+          >
+            <X size={14} strokeWidth={1.7} />
           </button>
         </div>
       </div>
@@ -698,9 +746,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
               <button
                 key={anim.id}
                 type="button"
-                className={`seg-btn ${
-                  prefs.borderAnimation === anim.id ? "is-active" : ""
-                }`}
+                className={`seg-btn ${prefs.borderAnimation === anim.id ? "is-active" : ""
+                  }`}
                 onClick={() => onUpdatePrefs({ borderAnimation: anim.id })}
               >
                 {anim.label}
@@ -797,9 +844,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                         <button
                           key={preset.id}
                           type="button"
-                          className={`swatch-btn sakura-swatch-btn ${
-                            isSelected ? "is-selected" : ""
-                          }`}
+                          className={`swatch-btn sakura-swatch-btn ${isSelected ? "is-selected" : ""
+                            }`}
                           onClick={() =>
                             onUpdatePrefs({
                               borderColor1: preset.c1,
@@ -846,11 +892,9 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                     <button
                       type="button"
                       className={`swatch-btn ${
-                        activeColorSlotRef.current === 1 ? "is-selected" : ""
+                        activeColorSlot === 1 ? "is-selected" : ""
                       }`}
-                      onClick={() => {
-                        activeColorSlotRef.current = 1;
-                      }}
+                      onClick={() => setActiveColorSlot(1)}
                     >
                       <span
                         className="swatch-dot"
@@ -862,11 +906,9 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                       <button
                         type="button"
                         className={`swatch-btn ${
-                          activeColorSlotRef.current === 2 ? "is-selected" : ""
+                          activeColorSlot === 2 ? "is-selected" : ""
                         }`}
-                        onClick={() => {
-                          activeColorSlotRef.current = 2;
-                        }}
+                        onClick={() => setActiveColorSlot(2)}
                       >
                         <span
                           className="swatch-dot"
@@ -878,12 +920,12 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                   </div>
                   <HsvColorWheel
                     color={
-                      activeColorSlotRef.current === 1
+                      activeColorSlot === 1
                         ? prefs.borderColor1
                         : prefs.borderColor2
                     }
                     onChange={(hex) => {
-                      if (activeColorSlotRef.current === 1) {
+                      if (activeColorSlot === 1) {
                         onUpdatePrefs({ borderColor1: hex });
                       } else {
                         onUpdatePrefs({ borderColor2: hex });
@@ -957,9 +999,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           <div className="chip-group">
             <button
               type="button"
-              className={`chip-btn ${
-                prefs.borderMonitors.includes("all") ? "is-active" : ""
-              }`}
+              className={`chip-btn ${prefs.borderMonitors.includes("all") ? "is-active" : ""
+                }`}
               onClick={() => toggleMonitorSelection("borderMonitors", "all")}
             >
               All Displays
