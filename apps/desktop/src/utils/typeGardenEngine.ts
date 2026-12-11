@@ -854,6 +854,41 @@ export interface PaintGardenOptions {
   clockMs: number;
   reducedMotion: boolean;
   pal: FloralPalette;
+  /** Optional pre-baked static serif text canvas (eliminates per-frame fillText cost). */
+  textLayerCanvas?: HTMLCanvasElement | null;
+  textLayerCssW?: number;
+  textLayerCssH?: number;
+  /** When true, omits per-frame boil jitter/sway so settled canvases freeze for GPU transform sway. */
+  skipSway?: boolean;
+}
+
+/**
+ * Renders the Playfair serif glyphs + crisp shadow onto a static layer once per word/size/palette
+ * so active bloom frames can blit text in a single GPU drawImage call.
+ */
+export function paintWordGardenTextLayer(
+  g: CanvasRenderingContext2D,
+  plan: WordGardenPlan,
+  originX: number,
+  baselineY: number,
+  fontSizePx: number,
+  fontCss: string,
+  textColor: string
+): void {
+  const S = fontSizePx;
+  if (S <= 1) return;
+  g.font = `700 ${S}px ${fontCss}`;
+  g.textAlign = "center";
+  g.textBaseline = "alphabetic";
+  const shadowDy = Math.max(1, S * 0.032);
+  g.fillStyle = "rgba(0, 0, 0, 0.46)";
+  for (const letter of plan.letters) {
+    g.fillText(letter.ch, originX + letter.tx * S, baselineY + shadowDy);
+  }
+  g.fillStyle = textColor;
+  for (const letter of plan.letters) {
+    g.fillText(letter.ch, originX + letter.tx * S, baselineY);
+  }
 }
 
 function renderStemPrimitive(
@@ -912,16 +947,17 @@ export function paintWordGarden(
   const S = opts.fontSizePx;
   if (S <= 1) return;
   const age = Math.max(0, opts.ageMs);
-  const f120 = opts.reducedMotion ? 0 : Math.floor(opts.clockMs / 120);
-  const boilAmp = opts.reducedMotion ? 0 : Math.max(0.7, S * 0.009);
-  const swayT = opts.reducedMotion ? 0 : opts.clockMs / 1000;
+  const freezeSway = opts.reducedMotion || Boolean(opts.skipSway);
+  const f120 = freezeSway ? 0 : Math.floor(opts.clockMs / 120);
+  const boilAmp = freezeSway ? 0 : Math.max(0.7, S * 0.009);
+  const swayT = freezeSway ? 0 : opts.clockMs / 1000;
 
   const wpt = (letter: GardenLetter, px: number, py: number): Pt => {
     const ly = opts.baselineY;
     const lx = opts.originX + letter.tx * S;
     let x = lx + px;
     let y = ly + py;
-    if (!opts.reducedMotion && age > 0 && age < 2200) {
+    if (!freezeSway && age > 0 && age < 2200) {
       const t = age / 1000;
       const hh = Math.max(0, (ly - y) / S);
       const dmp = Math.exp(-t * 3.1);
@@ -929,7 +965,7 @@ export function paintWordGarden(
       x += S * 0.055 * hh * dmp * Math.sin(t * 11) * dir;
       y += S * 0.028 * hh * dmp * Math.sin(t * 11 + 1.2);
     }
-    if (!opts.reducedMotion) {
+    if (!freezeSway) {
       const hh = Math.max(0, (ly - y) / S);
       x += Math.sin(swayT * 1.45 + lx * 0.012 + hh) * S * 0.018 * hh;
     }
@@ -956,7 +992,7 @@ export function paintWordGarden(
     if (e.layer !== layer) return;
     const j = tgJit(e.id, f120, boilAmp);
     const p = wpt(letter, e.x * S + j[0], e.y * S + j[1]);
-    const rotW = opts.reducedMotion ? 0 : Math.sin(swayT * 1.6 + e.id * 0.7) * 0.08;
+    const rotW = freezeSway ? 0 : Math.sin(swayT * 1.6 + e.id * 0.7) * 0.08;
     renderBotanicalTipPrimitive(g, e, p[0], p[1], j[2], rotW, elAge, S, opts.pal);
   };
 
@@ -978,18 +1014,23 @@ export function paintWordGarden(
 
   drawLayer(0);
 
-  g.font = `700 ${S}px ${opts.fontCss}`;
-  g.textAlign = "center";
-  g.textBaseline = "alphabetic";
-  // Fast crisp offset drop-fill instead of CPU shadowBlur so 60fps live playback stays lag-free
-  const shadowDy = Math.max(1, S * 0.032);
-  g.fillStyle = "rgba(0, 0, 0, 0.46)";
-  for (const letter of plan.letters) {
-    g.fillText(letter.ch, opts.originX + letter.tx * S, opts.baselineY + shadowDy);
-  }
-  g.fillStyle = opts.pal.text;
-  for (const letter of plan.letters) {
-    g.fillText(letter.ch, opts.originX + letter.tx * S, opts.baselineY);
+  if (
+    opts.textLayerCanvas &&
+    opts.textLayerCssW &&
+    opts.textLayerCssH &&
+    opts.textLayerCanvas.width > 0
+  ) {
+    g.drawImage(opts.textLayerCanvas, 0, 0, opts.textLayerCssW, opts.textLayerCssH);
+  } else {
+    paintWordGardenTextLayer(
+      g,
+      plan,
+      opts.originX,
+      opts.baselineY,
+      S,
+      opts.fontCss,
+      opts.pal.text
+    );
   }
 
   drawLayer(1);

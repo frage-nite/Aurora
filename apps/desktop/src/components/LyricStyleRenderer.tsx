@@ -32,6 +32,7 @@ import { VisualCascadeStage } from "./VisualCascadeStage";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
 import { SmoothLegacyStage } from "./SmoothLegacyStage";
 import { ConstellationStage } from "./ConstellationStage";
+import { FloralStage } from "./FloralStage";
 
 interface RendererProps {
   styleId: LyricStyleId;
@@ -219,6 +220,26 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
   if (styleId === "constellation") {
     return (
       <ConstellationStage
+        doc={doc}
+        positionMs={positionMs}
+        preferences={preferences}
+        palette={palette}
+        audioFeatures={audioFeatures}
+        mode={mode}
+        reducedMotion={reducedMotion}
+        autoPlayDemo={autoPlayDemo}
+        isPlaying={isPlaying}
+        playbackRate={playbackRate}
+        clockAnchorRef={clockAnchorRef}
+        audioFeaturesRef={audioFeaturesRef}
+      />
+    );
+  }
+
+  // 7. FLORAL (id: "branches") — Dedicated VSync compositor & cached botanical stage for Hero/Overlay
+  if (styleId === "branches" && mode !== "card") {
+    return (
+      <FloralStage
         doc={doc}
         positionMs={positionMs}
         preferences={preferences}
@@ -490,6 +511,8 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
             word={w.text}
             seedSalt={frame.lineIndex * 97 + w.index * 31}
             fontSizePx={px}
+            startMs={w.startMs}
+            endMs={w.endMs}
             ageMs={ageMs}
             cutAgeMs={cutAgeMs}
             clockMs={renderPosMs}

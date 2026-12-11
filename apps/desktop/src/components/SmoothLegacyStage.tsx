@@ -75,19 +75,13 @@ function computeLegacyCommitKey(
   }
 
   if (styleId === "branches") {
-    const isBlooming =
-      !reducedMotion &&
-      frame.words.some(
-        (w) =>
-          (w.active || w.passed) &&
-          (posMs - w.startMs < 1400 || (w.passed && posMs - w.endMs < 950))
-      );
-    const step = reducedMotion
-      ? 0
-      : isBlooming
-        ? Math.round(posMs)
-        : Math.floor(posMs / 100);
-    return `branches::${lineKey}::w-${frame.activeWordIndex}::${step}::b-${beatBucket}`;
+    const chunk = chunkPhraseWords(frame.words, frame.activeWordIndex, 7, 46);
+    const lastActiveInChunk = chunk.words.reduce(
+      (acc, w, idx) => (w.active || w.passed ? idx : acc),
+      0
+    );
+    const visibleCount = Math.max(1, lastActiveInChunk + 1);
+    return `branches::${lineKey}::c-${chunk.chunkIndex}::v-${visibleCount}`;
   }
 
   // Constellation animates continuous progress edges & gentle sway smoothly at VSync

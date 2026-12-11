@@ -1,28 +1,37 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FloralPalette,
   WordGardenPlan,
   buildWordGarden,
   hashWordSeed,
   paintWordGarden,
+  paintWordGardenTextLayer,
 } from "../utils/typeGardenEngine";
 
 export const PLAYFAIR_FONT_STACK =
   '"Playfair Display", "Fraunces", "Bodoni Moda", Georgia, serif';
 
+export type FloralCanvasPainter = (renderPosMs: number, nowPerf: number) => void;
+
 interface FloralWordCanvasProps {
   word: string;
   seedSalt: number;
   fontSizePx: number;
-  ageMs: number;
-  cutAgeMs: number | null;
-  clockMs: number;
+  startMs: number;
+  endMs: number;
+  /** Fallback static age for standalone / card usage. */
+  ageMs?: number;
+  cutAgeMs?: number | null;
+  clockMs?: number;
   pal: FloralPalette;
   reducedMotion?: boolean;
   density?: number;
   compactUpward?: boolean;
   isCard?: boolean;
   className?: string;
+  /** Registration hook used by FloralStage so one RAF drives all canvases with 0 React renders. */
+  painterKey?: string;
+  registerPainter?: (key: string, fn: FloralCanvasPainter | null) => void;
 }
 
 let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
@@ -65,30 +74,42 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
   word,
   seedSalt,
   fontSizePx,
-  ageMs,
-  cutAgeMs,
-  clockMs,
+  startMs,
+  endMs,
+  ageMs: staticAgeMs,
+  cutAgeMs: staticCutAgeMs,
+  clockMs: staticClockMs = 0,
   pal,
   reducedMotion = false,
   density = 1,
   compactUpward = false,
   isCard = false,
   className = "",
+  painterKey,
+  registerPainter,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textCacheRef = useRef<{
+    canvas: HTMLCanvasElement | null;
+    plan: WordGardenPlan | null;
+    pxW: number;
+    pxH: number;
+    textCol: string;
+  }>({ canvas: null, plan: null, pxW: 0, pxH: 0, textCol: "" });
+
   const lastPaintRef = useRef<{
     plan: WordGardenPlan | null;
     pxW: number;
     pxH: number;
     clock: number;
-    boilIdx: number;
+    settled: boolean;
     palSig: string;
   }>({
     plan: null,
     pxW: 0,
     pxH: 0,
     clock: -1e9,
-    boilIdx: -1,
+    settled: false,
     palSig: "",
   });
 
@@ -146,38 +167,143 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
   const palVein = pal.vein;
   const palSig = `${palText}|${palFlower}|${palLine}|${palStem}|${palVein}`;
 
-  useEffect(() => {
+  const paintParamsRef = useRef({
+    plan,
+    leftBleed,
+    topBleed,
+    canvasW,
+    canvasH,
+    fontSizePx,
+    startMs,
+    endMs,
+    palText,
+    palFlower,
+    palLine,
+    palStem,
+    palVein,
+    palSig,
+    reducedMotion,
+    isCard,
+    seedSalt,
+  });
+  paintParamsRef.current = {
+    plan,
+    leftBleed,
+    topBleed,
+    canvasW,
+    canvasH,
+    fontSizePx,
+    startMs,
+    endMs,
+    palText,
+    palFlower,
+    palLine,
+    palStem,
+    palVein,
+    palSig,
+    reducedMotion,
+    isCard,
+    seedSalt,
+  };
+
+  const paintAtPos = (
+    curClockMs: number,
+    explicitAgeMs?: number,
+    explicitCutAgeMs?: number | null
+  ) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const g = canvas.getContext("2d");
     if (!g) return;
 
-    const dpr = isCard
+    const p = paintParamsRef.current;
+    const ageMs =
+      explicitAgeMs != null ? explicitAgeMs : Math.max(90, curClockMs - p.startMs);
+    const cutAgeMs =
+      explicitCutAgeMs !== undefined
+        ? explicitCutAgeMs
+        : curClockMs >= p.endMs
+          ? Math.max(0, curClockMs - p.endMs)
+          : null;
+
+    // Pure GPU compositor breeze after botanical bloom completes (zero canvas redraws once settled)
+    const isActivelyBlooming =
+      !p.reducedMotion &&
+      !p.isCard &&
+      (ageMs < 1150 || (cutAgeMs != null && cutAgeMs >= 0 && cutAgeMs < 650));
+    const isSettled = !isActivelyBlooming && !p.isCard;
+
+    if (!p.reducedMotion && !p.isCard) {
+      const swayPhase = curClockMs / 1200 + (p.seedSalt % 19) * 0.45;
+      const dx = Math.sin(swayPhase) * 1.15;
+      const dy = Math.cos(swayPhase * 0.85) * 0.7;
+      const deg = Math.sin(swayPhase * 0.72) * 0.45;
+      canvas.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(
+        2
+      )}px, 0) rotate(${deg.toFixed(3)}deg)`;
+    } else if (canvas.style.transform) {
+      canvas.style.transform = "";
+    }
+
+    const dpr = p.isCard
       ? 1
       : typeof window !== "undefined"
-      ? Math.min(1.5, window.devicePixelRatio || 1)
-      : 1;
-    const pxW = Math.max(1, Math.round(canvasW * dpr));
-    const pxH = Math.max(1, Math.round(canvasH * dpr));
+        ? Math.min(1.25, window.devicePixelRatio || 1)
+        : 1;
+    const pxW = Math.max(1, Math.round(p.canvasW * dpr));
+    const pxH = Math.max(1, Math.round(p.canvasH * dpr));
 
     const prev = lastPaintRef.current;
     const mustRepaint =
-      prev.plan !== plan ||
+      prev.plan !== p.plan ||
       prev.pxW !== pxW ||
       prev.pxH !== pxH ||
-      prev.palSig !== palSig;
+      prev.palSig !== p.palSig;
 
-    const isActivelyBlooming =
-      ageMs < 1350 || (cutAgeMs != null && cutAgeMs >= 0 && cutAgeMs < 900);
-    const boilIdx = reducedMotion ? 0 : Math.floor(clockMs / 120);
-    const minInterval = isCard ? 160 : isActivelyBlooming ? 16 : 48;
-    const elapsedSincePaint = Math.abs(clockMs - prev.clock);
+    if (!mustRepaint) {
+      if (p.reducedMotion || p.isCard) return;
+      if (isSettled && prev.settled) return;
+      const elapsedSincePaint = Math.abs(curClockMs - prev.clock);
+      if (isActivelyBlooming && elapsedSincePaint < 22) return;
+    }
 
+    // Bake static serif text + shadow once per (plan, dimensions, textColor)
+    let tc = textCacheRef.current;
     if (
-      !mustRepaint &&
-      (reducedMotion || (elapsedSincePaint < minInterval && boilIdx === prev.boilIdx))
+      typeof document !== "undefined" &&
+      (!tc.canvas ||
+        tc.plan !== p.plan ||
+        tc.pxW !== pxW ||
+        tc.pxH !== pxH ||
+        tc.textCol !== p.palText)
     ) {
-      return;
+      const textCanvas = tc.canvas ?? document.createElement("canvas");
+      if (textCanvas.width !== pxW || textCanvas.height !== pxH) {
+        textCanvas.width = pxW;
+        textCanvas.height = pxH;
+      }
+      const tg = textCanvas.getContext("2d");
+      if (tg) {
+        tg.setTransform(dpr, 0, 0, dpr, 0, 0);
+        tg.clearRect(0, 0, p.canvasW, p.canvasH);
+        paintWordGardenTextLayer(
+          tg,
+          p.plan,
+          p.leftBleed,
+          p.topBleed + p.fontSizePx * 0.72,
+          p.fontSizePx,
+          PLAYFAIR_FONT_STACK,
+          p.palText
+        );
+      }
+      tc = {
+        canvas: textCanvas,
+        plan: p.plan,
+        pxW,
+        pxH,
+        textCol: p.palText,
+      };
+      textCacheRef.current = tc;
     }
 
     if (canvas.width !== pxW || canvas.height !== pxH) {
@@ -186,35 +312,54 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     }
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, canvasW, canvasH);
+    g.clearRect(0, 0, p.canvasW, p.canvasH);
 
-    paintWordGarden(g, plan, {
-      originX: leftBleed,
-      baselineY: topBleed + fontSizePx * 0.72,
-      fontSizePx,
+    paintWordGarden(g, p.plan, {
+      originX: p.leftBleed,
+      baselineY: p.topBleed + p.fontSizePx * 0.72,
+      fontSizePx: p.fontSizePx,
       fontCss: PLAYFAIR_FONT_STACK,
       ageMs,
       cutAgeMs,
-      clockMs,
-      reducedMotion,
+      clockMs: curClockMs,
+      reducedMotion: p.reducedMotion,
+      skipSway: isSettled,
+      textLayerCanvas: tc.canvas,
+      textLayerCssW: p.canvasW,
+      textLayerCssH: p.canvasH,
       pal: {
-        text: palText,
-        flower: palFlower,
-        line: palLine,
-        stem: palStem,
-        vein: palVein,
-        accent: palFlower,
+        text: p.palText,
+        flower: p.palFlower,
+        line: p.palLine,
+        stem: p.palStem,
+        vein: p.palVein,
+        accent: p.palFlower,
       },
     });
 
     lastPaintRef.current = {
-      plan,
+      plan: p.plan,
       pxW,
       pxH,
-      clock: clockMs,
-      boilIdx,
-      palSig,
+      clock: curClockMs,
+      settled: isSettled,
+      palSig: p.palSig,
     };
+  };
+
+  // Register imperative VSync painter with FloralStage when mounted inside live/hero stage
+  useLayoutEffect(() => {
+    if (!registerPainter || !painterKey) return;
+    const fn: FloralCanvasPainter = (renderPosMs) => {
+      paintAtPos(renderPosMs);
+    };
+    registerPainter(painterKey, fn);
+    return () => registerPainter(painterKey, null);
+  }, [registerPainter, painterKey]);
+
+  // Repaint cleanly when dimensions/palette/card props change cleanly
+  useEffect(() => {
+    paintAtPos(staticClockMs, staticAgeMs, staticCutAgeMs);
   }, [
     plan,
     leftBleed,
@@ -222,14 +367,9 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     canvasW,
     canvasH,
     fontSizePx,
-    ageMs,
-    cutAgeMs,
-    clockMs,
-    palText,
-    palFlower,
-    palLine,
-    palStem,
-    palVein,
+    staticAgeMs,
+    staticCutAgeMs,
+    staticClockMs,
     palSig,
     reducedMotion,
     isCard,
@@ -242,6 +382,7 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     >
       <canvas
         ref={canvasRef}
+        className="floral-word-canvas"
         style={{
           position: "absolute",
           left: `${-leftBleed}px`,

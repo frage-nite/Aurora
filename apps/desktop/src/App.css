@@ -1947,6 +1947,12 @@ html[data-aurora-view="now-playing"] body {
   overflow: visible;
 }
 
+.floral-word-canvas {
+  will-change: transform;
+  transform-origin: center center;
+  backface-visibility: hidden;
+}
+
 .branch-floral-slot {
   display: inline-flex;
   align-items: center;
