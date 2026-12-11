@@ -49,7 +49,7 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
         <h2>All styles</h2>
       </div>
 
-      <div className="styles-grid-5x2">
+      <div className="styles-grid-4col">
         {STYLES_CATALOG.map((style: StyleDefinition) => {
           const isSelected = selectedStyle === style.id;
           const isActive = activeStyle === style.id;
@@ -85,13 +85,6 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                 )}
 
                 <div className="style-card-top">
-                  {isActive ? (
-                    <span className="card-selected-pill">
-                      <Check size={11} strokeWidth={2.8} /> Selected
-                    </span>
-                  ) : (
-                    <span />
-                  )}
                   <button
                     type="button"
                     className={`card-pin-btn ${isPinned ? "is-pinned" : ""}`}
@@ -101,8 +94,15 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                       onTogglePin(style.id);
                     }}
                   >
-                    <Pin size={11} />
+                    <Pin size={12} strokeWidth={1.9} />
                   </button>
+                  {isActive ? (
+                    <span className="card-selected-pill">
+                      <Check size={12} strokeWidth={2.8} /> Selected
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                 </div>
 
                 <div className="style-card-preview">

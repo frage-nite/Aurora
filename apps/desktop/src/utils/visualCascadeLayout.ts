@@ -129,7 +129,7 @@ export function buildGlyphRibbonPlan(
   fontSizePx: number,
   measureWordWidth?: (upperText: string, isEmphasis: boolean) => number
 ): GlyphRibbonPlan {
-  const gapPx = Math.round(fontSizePx * 0.68);
+  const gapPx = Math.round(fontSizePx * 0.84);
   if (words.length === 0) {
     return { lineKey, words: [], totalWidthPx: 0, gapPx, fontSizePx };
   }

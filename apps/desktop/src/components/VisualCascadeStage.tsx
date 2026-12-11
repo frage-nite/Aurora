@@ -395,7 +395,7 @@ export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
 
       const activeWord = plan.words[camTarget.activeIndex];
       const targetBracketW =
-        (activeWord?.widthPx ?? 80) * 1.08 + (p.mode === "card" ? 10 : 18);
+        (activeWord?.widthPx ?? 80) * 1.12 + (p.mode === "card" ? 10 : 18);
       if (p.reducedMotion || p.mode === "card") {
         cam.bracketW = targetBracketW;
       } else {

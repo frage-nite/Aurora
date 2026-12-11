@@ -2,20 +2,13 @@ import React, { useEffect, useRef } from "react";
 import {
   Activity,
   Check,
-  Monitor,
-  Moon,
-  Palette,
+  Music,
   Pause,
   Play,
   RefreshCw,
-  Shield,
   SkipBack,
   SkipForward,
-  Sliders,
-  Sparkles,
-  Sun,
   Trash2,
-  Type,
   Upload,
 } from "lucide-react";
 import { FONT_OPTIONS } from "../data/stylesCatalog";
@@ -34,9 +27,7 @@ export type ActivePopover =
   | "border"
   | "players";
 
-interface TopBarPopoversProps {
-  activePopover: ActivePopover;
-  setActivePopover: (p: ActivePopover) => void;
+interface TopBarPopoversProps { ver: (p: ActivePopover) => void;
   appState: AuroraAppState;
   onUpdatePrefs: (patch: Partial<UserPreferences>) => void;
   onControlMedia: (action: "play_pause" | "next" | "previous") => void;
@@ -47,6 +38,24 @@ interface TopBarPopoversProps {
   onExportDiagnostics: () => void;
   onQuit: () => void;
 }
+
+const VerciSwitch: React.FC<{
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  compact?: boolean;
+  ariaLabel?: string;
+}> = ({ checked, onChange, compact = false, ariaLabel }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    className={`verci-switch ${checked ? "is-on" : ""} ${compact ? "is-compact" : ""}`}
+    onClick={() => onChange(!checked)}
+  >
+    <span className="verci-switch-thumb" />
+  </button>
+);
 
 function hsvToHex(h: number, s: number, v: number): string {
   const f = (n: number, k = (n + h / 60) % 6) =>
@@ -172,25 +181,24 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   };
 
   const selectedSession = arbitrated.selected;
+  const sizePct = Math.round(((prefs.lyricSizePercent - 85) / (140 - 85)) * 100);
+  const thickPct = Math.round(((prefs.borderThickness - 4) / (36 - 4)) * 100);
+  const intensityPct = Math.round(((Math.round(prefs.borderIntensity * 100) - 15) / (100 - 15)) * 100);
 
   return (
     <header className="studio-topbar">
-      {/* Left Brand Pill */}
+      {/* Left Clean Wordmark */}
       <div className="topbar-left">
-        <div className="brand-pill">
-          <span className="brand-aurora-dot" />
-          <span className="brand-title">Aurora</span>
-        </div>
+        <span className="brand-wordmark">Aurora</span>
       </div>
 
-      {/* Center 5-Pill Floating Control Bar */}
+      {/* Center Clean Floating Glass Capsule */}
       <nav className="topbar-center-pills" aria-label="Studio controls">
         <button
           type="button"
           className={`glass-pill-btn ${activePopover === "size" ? "is-open" : ""}`}
           onClick={() => togglePopover("size")}
         >
-          <Sliders size={14} />
           <span>Size</span>
         </button>
 
@@ -199,7 +207,6 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           className={`glass-pill-btn ${activePopover === "font" ? "is-open" : ""}`}
           onClick={() => togglePopover("font")}
         >
-          <Type size={14} />
           <span>Font</span>
         </button>
 
@@ -208,7 +215,6 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           className={`glass-pill-btn ${activePopover === "screen" ? "is-open" : ""}`}
           onClick={() => togglePopover("screen")}
         >
-          <Monitor size={14} />
           <span>Screen</span>
         </button>
 
@@ -217,56 +223,73 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           className={`glass-pill-btn ${activePopover === "aesthetics" ? "is-open" : ""}`}
           onClick={() => togglePopover("aesthetics")}
         >
-          <Palette size={14} />
           <span>Aesthetics</span>
         </button>
 
         <button
           type="button"
           className={`glass-pill-btn ${activePopover === "border" ? "is-open" : ""} ${
-            prefs.borderEnabled ? "is-enabled-glow" : ""
+            prefs.borderEnabled ? "is-enabled-dot" : ""
           }`}
           onClick={() => togglePopover("border")}
         >
-          <Sparkles size={14} />
           <span>Border</span>
+          {prefs.borderEnabled && <span className="pill-active-dot" aria-hidden="true" />}
         </button>
       </nav>
 
-      {/* Right Status & Players Cluster */}
+      {/* Right Dual Glass Capsules */}
       <div className="topbar-right">
         <button
           type="button"
-          className={`glass-pill-btn source-status-pill ${
+          className={`topbar-capsule-btn source-capsule ${
             activePopover === "players" ? "is-open" : ""
           }`}
           onClick={() => togglePopover("players")}
-          title="Media players & transport"
+          title={
+            selectedSession
+              ? `${selectedSession.playerFamily} (${selectedSession.timeline.status})`
+              : "Media players & transport"
+          }
         >
-          <span
-            className={`status-indicator-dot ${
-              selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
-            }`}
-          />
-          <span>
-            {selectedSession ? selectedSession.playerFamily : "No player active"}
+          <span className="capsule-icon-badge">
+            <Music size={15} strokeWidth={1.9} />
+            <span
+              className={`badge-dot ${
+                selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
+              }`}
+            />
+          </span>
+          <span className="capsule-label">
+            {selectedSession ? selectedSession.playerFamily : "Players"}
           </span>
         </button>
 
-        <button
-          type="button"
-          className={`glass-icon-btn ${prefs.audioAnalysisEnabled ? "is-active-audio" : ""}`}
-          onClick={() =>
-            onUpdatePrefs({ audioAnalysisEnabled: !prefs.audioAnalysisEnabled })
-          }
-          title={
-            prefs.audioAnalysisEnabled
-              ? "Audio sync active (in-memory only)"
-              : "Enable opt-in audio sync"
-          }
-        >
-          <Activity size={15} />
-        </button>
+        <div className="topbar-utility-capsule">
+          <button
+            type="button"
+            className={`capsule-icon-btn ${prefs.audioAnalysisEnabled ? "is-active-audio" : ""}`}
+            onClick={() =>
+              onUpdatePrefs({ audioAnalysisEnabled: !prefs.audioAnalysisEnabled })
+            }
+            title={
+              prefs.audioAnalysisEnabled
+                ? "Audio sync active (in-memory only)"
+                : "Enable opt-in audio sync"
+            }
+          >
+            <Activity size={15} strokeWidth={1.9} />
+          </button>
+
+          <button
+            type="button"
+            className="capsule-icon-btn"
+            onClick={onRefreshSessions}
+            title="Refresh active media players"
+          >
+            <RefreshCw size={14} strokeWidth={1.9} />
+          </button>
+        </div>
       </div>
 
       {/* Popover Backdrop */}
@@ -277,56 +300,42 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         />
       )}
 
-      {/* Popover Panels */}
+      {/* Size Popover (Verci matched: A ---o--- A + % / Reset) */}
       {activePopover === "size" && (
-        <div className="studio-popover popover-center" role="dialog" aria-label="Lyric Size">
-          <div className="popover-head">
-            <span>Lyric Scale</span>
-            <strong>{prefs.lyricSizePercent}%</strong>
-          </div>
-          <div className="slider-row">
-            <button
-              type="button"
-              className="mini-step-btn"
-              onClick={() =>
-                onUpdatePrefs({
-                  lyricSizePercent: Math.max(85, prefs.lyricSizePercent - 5),
-                })
-              }
-            >
-              -
-            </button>
+        <div className="studio-popover popover-right" role="dialog" aria-label="Lyric Size">
+          <div className="verci-size-row">
+            <span className="size-glyph-sm" aria-hidden="true">A</span>
             <input
               type="range"
+              className="verci-slider"
               min={85}
               max={140}
               step={1}
               value={prefs.lyricSizePercent}
+              style={{ "--val": `${sizePct}%` } as React.CSSProperties}
               onChange={(e) =>
                 onUpdatePrefs({ lyricSizePercent: Number(e.target.value) })
               }
+              aria-label="Lyric size percentage"
             />
+            <span className="size-glyph-lg" aria-hidden="true">A</span>
+          </div>
+          <div className="verci-size-footer">
+            <span className="size-readout">{prefs.lyricSizePercent}%</span>
             <button
               type="button"
-              className="mini-step-btn"
-              onClick={() =>
-                onUpdatePrefs({
-                  lyricSizePercent: Math.min(140, prefs.lyricSizePercent + 5),
-                })
-              }
+              className="verci-pill-btn"
+              onClick={() => onUpdatePrefs({ lyricSizePercent: 100 })}
             >
-              +
+              Reset
             </button>
           </div>
         </div>
       )}
 
+      {/* Font Popover (Verci matched clean typeface rows) */}
       {activePopover === "font" && (
-        <div className="studio-popover popover-center popover-wide" role="dialog" aria-label="Lyric Font">
-          <div className="popover-head">
-            <span>Typography</span>
-            <small>Synced across studio & desktop overlay</small>
-          </div>
+        <div className="studio-popover popover-right popover-font" role="dialog" aria-label="Lyric Font">
           <div className="font-list">
             {FONT_OPTIONS.map((f) => {
               const selected =
@@ -338,12 +347,10 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                   className={`font-option-row ${selected ? "is-selected" : ""}`}
                   onClick={() => onUpdatePrefs({ lyricFont: f.id })}
                 >
-                  <div>
-                    <div className="font-preview-name" style={{ fontFamily: f.familyCss }}>
-                      {f.label}
-                    </div>
-                  </div>
-                  {selected && <Check size={15} />}
+                  <span className="font-preview-name" style={{ fontFamily: f.familyCss }}>
+                    {f.label}
+                  </span>
+                  {selected && <Check size={15} strokeWidth={2.2} />}
                 </button>
               );
             })}
@@ -354,197 +361,200 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         </div>
       )}
 
+      {/* Screen Popover (Verci matched pill switches + Show on) */}
       {activePopover === "screen" && (
-        <div className="studio-popover popover-center popover-wide" role="dialog" aria-label="Screen & Overlays">
-          <div className="popover-head">
-            <span>Desktop Overlays</span>
+        <div className="studio-popover popover-right" role="dialog" aria-label="Screen & Overlays">
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Show lyrics</span>
+              <small>Floating desktop overlay.</small>
+            </div>
+            <VerciSwitch
+              checked={prefs.showDesktopLyrics}
+              onChange={(val) => onUpdatePrefs({ showDesktopLyrics: val })}
+              ariaLabel="Show desktop lyrics overlay"
+            />
           </div>
 
-          <label className="toggle-row">
-            <span>Show desktop lyrics overlay</span>
-            <input
-              type="checkbox"
-              checked={prefs.showDesktopLyrics}
-              onChange={(e) =>
-                onUpdatePrefs({ showDesktopLyrics: e.target.checked })
-              }
-            />
-          </label>
-
-          <label className="toggle-row">
-            <span>Floating Now Playing card</span>
-            <input
-              type="checkbox"
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Now Playing card</span>
+              <small>Compact floating mini-player.</small>
+            </div>
+            <VerciSwitch
               checked={prefs.showNowPlayingWindow}
-              onChange={(e) =>
-                onUpdatePrefs({ showNowPlayingWindow: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ showNowPlayingWindow: val })}
+              ariaLabel="Floating Now Playing card"
             />
-          </label>
+          </div>
 
-          <label className="toggle-row">
-            <span className="inline-flex-label">
-              <Sun size={14} /> Keep screen awake
-            </span>
-            <input
-              type="checkbox"
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Keep the screen awake</span>
+              <small>While music is playing.</small>
+            </div>
+            <VerciSwitch
               checked={prefs.keepScreenAwake}
-              onChange={(e) =>
-                onUpdatePrefs({ keepScreenAwake: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ keepScreenAwake: val })}
+              ariaLabel="Keep screen awake"
             />
-          </label>
+          </div>
 
-          <label className="toggle-row">
-            <span className="inline-flex-label">
-              <Shield size={14} /> Hide from screen capture
-            </span>
-            <input
-              type="checkbox"
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Hide from screen capture</span>
+            </div>
+            <VerciSwitch
               checked={prefs.hideFromCapture}
-              onChange={(e) =>
-                onUpdatePrefs({ hideFromCapture: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ hideFromCapture: val })}
+              ariaLabel="Hide from screen capture"
             />
-          </label>
+          </div>
 
           <div className="popover-divider" />
-          <div className="popover-subhead">Lyric Displays</div>
-          <div className="chip-group">
-            <button
-              type="button"
-              className={`chip-btn ${
-                prefs.enabledMonitors.includes("all") ? "is-active" : ""
-              }`}
-              onClick={() => toggleMonitorSelection("enabledMonitors", "all")}
-            >
-              All Displays
-            </button>
-            {monitors.map((m) => {
-              const active =
-                prefs.enabledMonitors.includes("all") ||
-                prefs.enabledMonitors.includes(m.id) ||
-                (prefs.enabledMonitors.length === 0 && m.isPrimary);
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`chip-btn ${active ? "is-active" : ""}`}
-                  onClick={() => toggleMonitorSelection("enabledMonitors", m.id)}
-                >
-                  {m.name}
-                </button>
-              );
-            })}
+          <div className="verci-section-label">Show on</div>
+
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>All Displays</span>
+            </div>
+            <VerciSwitch
+              checked={prefs.enabledMonitors.includes("all")}
+              onChange={() => toggleMonitorSelection("enabledMonitors", "all")}
+              ariaLabel="All Displays"
+            />
           </div>
+
+          {monitors.map((m) => {
+            const active =
+              prefs.enabledMonitors.includes("all") ||
+              prefs.enabledMonitors.includes(m.id) ||
+              (prefs.enabledMonitors.length === 0 && m.isPrimary);
+            return (
+              <div key={m.id} className="verci-toggle-row">
+                <div className="verci-toggle-copy">
+                  <span>{m.name}</span>
+                </div>
+                <VerciSwitch
+                  checked={active}
+                  onChange={() => toggleMonitorSelection("enabledMonitors", m.id)}
+                  ariaLabel={m.name}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
 
+      {/* Aesthetics Popover (Verci matched switches + circular swatch dots + Reset colors) */}
       {activePopover === "aesthetics" && (
-        <div className="studio-popover popover-center popover-wide" role="dialog" aria-label="Aesthetics & Lyrics">
-          <div className="popover-head">
-            <span>Aesthetics & Colors</span>
-          </div>
-
-          <label className="toggle-row">
-            <span className="inline-flex-label">
-              <Moon size={13} /> Pitch-black background
-            </span>
-            <input
-              type="checkbox"
-              checked={prefs.blackBackground}
-              onChange={(e) =>
-                onUpdatePrefs({ blackBackground: e.target.checked })
-              }
+        <div className="studio-popover popover-right" role="dialog" aria-label="Aesthetics & Lyrics">
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Match the album cover</span>
+              <small>Colors follow whatever is playing.</small>
+            </div>
+            <VerciSwitch
+              checked={prefs.matchAlbumCover}
+              onChange={(val) => onUpdatePrefs({ matchAlbumCover: val })}
+              ariaLabel="Match the album cover"
             />
-          </label>
-          <div className="popover-footnote">
-            Covers desktop apps with a solid #000000 backdrop for pure black music & lyrics.
           </div>
 
           <div className="popover-divider" />
 
-          <label className="toggle-row">
-            <span>Match album cover palette</span>
-            <input
-              type="checkbox"
-              checked={prefs.matchAlbumCover}
-              onChange={(e) =>
-                onUpdatePrefs({ matchAlbumCover: e.target.checked })
-              }
-            />
-          </label>
-
-          <div className="palette-strip">
-            {[palette.primary, palette.secondary, palette.glow, palette.accent].map(
-              (hex, i) => (
-                <span
-                  key={i}
-                  className="palette-chip"
-                  style={{ background: hex }}
-                  title={hex}
-                />
-              )
-            )}
-          </div>
-
-          {!prefs.matchAlbumCover && (
-            <>
-              <div className="color-pickers-row">
-                <label>
-                  <span>Lyric text</span>
-                  <input
-                    type="color"
-                    value={prefs.lyricTextColor}
-                    onChange={(e) =>
-                      onUpdatePrefs({ lyricTextColor: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Highlight</span>
-                  <input
-                    type="color"
-                    value={prefs.lyricHighlightColor}
-                    onChange={(e) =>
-                      onUpdatePrefs({ lyricHighlightColor: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Secondary text</span>
-                  <input
-                    type="color"
-                    value={prefs.lyricSecondaryColor}
-                    onChange={(e) =>
-                      onUpdatePrefs({ lyricSecondaryColor: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
-              <div className="reset-colors-row">
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() =>
+          <div className={`verci-color-list ${prefs.matchAlbumCover ? "is-dimmed" : ""}`}>
+            <label className="verci-color-row">
+              <span>Lyric text</span>
+              <span
+                className="verci-color-dot"
+                style={{ backgroundColor: prefs.lyricTextColor }}
+              >
+                <input
+                  type="color"
+                  value={prefs.lyricTextColor}
+                  onChange={(e) =>
                     onUpdatePrefs({
-                      lyricTextColor: "#ffffff",
-                      lyricHighlightColor: "#ffffff",
-                      lyricSecondaryColor: "#9ca3af",
+                      matchAlbumCover: false,
+                      lyricTextColor: e.target.value,
                     })
                   }
-                >
-                  Reset colors
-                </button>
-              </div>
-            </>
-          )}
-          <div className="popover-footnote">
-            The phone-screen style always uses its own colors.
+                />
+              </span>
+            </label>
+
+            <label className="verci-color-row">
+              <span>Highlight</span>
+              <span
+                className="verci-color-dot"
+                style={{ backgroundColor: prefs.lyricHighlightColor }}
+              >
+                <input
+                  type="color"
+                  value={prefs.lyricHighlightColor}
+                  onChange={(e) =>
+                    onUpdatePrefs({
+                      matchAlbumCover: false,
+                      lyricHighlightColor: e.target.value,
+                    })
+                  }
+                />
+              </span>
+            </label>
+
+            <label className="verci-color-row">
+              <span>Secondary text</span>
+              <span
+                className="verci-color-dot"
+                style={{ backgroundColor: prefs.lyricSecondaryColor }}
+              >
+                <input
+                  type="color"
+                  value={prefs.lyricSecondaryColor}
+                  onChange={(e) =>
+                    onUpdatePrefs({
+                      matchAlbumCover: false,
+                      lyricSecondaryColor: e.target.value,
+                    })
+                  }
+                />
+              </span>
+            </label>
+
+            <div className="reset-colors-row">
+              <button
+                type="button"
+                className="verci-pill-btn"
+                onClick={() =>
+                  onUpdatePrefs({
+                    matchAlbumCover: false,
+                    lyricTextColor: "#ffffff",
+                    lyricHighlightColor: "#ffffff",
+                    lyricSecondaryColor: "#9ca3af",
+                  })
+                }
+              >
+                Reset colors
+              </button>
+            </div>
           </div>
 
           <div className="popover-divider" />
-          <div className="popover-subhead">Sync & Accessibility</div>
+
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Pitch-black background</span>
+              <small>Solid #000000 backdrop for pure black.</small>
+            </div>
+            <VerciSwitch
+              checked={prefs.blackBackground}
+              onChange={(val) => onUpdatePrefs({ blackBackground: val })}
+              ariaLabel="Pitch-black background"
+            />
+          </div>
+
+          <div className="popover-divider" />
+          <div className="verci-section-label">Sync & Accessibility</div>
 
           <div className="slider-row compact">
             <span>Timing offset</span>
@@ -557,7 +567,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             >
               -100ms
             </button>
-            <strong>{prefs.lyricOffsetMs}ms</strong>
+            <strong className="tabular-readout">{prefs.lyricOffsetMs}ms</strong>
             <button
               type="button"
               className="mini-step-btn"
@@ -569,38 +579,35 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             </button>
           </div>
 
-          <label className="toggle-row">
+          <div className="verci-toggle-row compact">
             <span>Fetch synced lyrics (LRCLIB)</span>
-            <input
-              type="checkbox"
+            <VerciSwitch
+              compact
               checked={prefs.remoteLyricsEnabled}
-              onChange={(e) =>
-                onUpdatePrefs({ remoteLyricsEnabled: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ remoteLyricsEnabled: val })}
+              ariaLabel="Fetch synced lyrics"
             />
-          </label>
+          </div>
 
-          <label className="toggle-row">
+          <div className="verci-toggle-row compact">
             <span>High contrast text</span>
-            <input
-              type="checkbox"
+            <VerciSwitch
+              compact
               checked={prefs.highContrast}
-              onChange={(e) =>
-                onUpdatePrefs({ highContrast: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ highContrast: val })}
+              ariaLabel="High contrast text"
             />
-          </label>
+          </div>
 
-          <label className="toggle-row">
+          <div className="verci-toggle-row compact">
             <span>Reduced motion</span>
-            <input
-              type="checkbox"
+            <VerciSwitch
+              compact
               checked={prefs.reducedMotionOverride}
-              onChange={(e) =>
-                onUpdatePrefs({ reducedMotionOverride: e.target.checked })
-              }
+              onChange={(val) => onUpdatePrefs({ reducedMotionOverride: val })}
+              ariaLabel="Reduced motion"
             />
-          </label>
+          </div>
 
           <div className="popover-actions-row">
             <input
@@ -617,24 +624,24 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             />
             <button
               type="button"
-              className="secondary-btn"
+              className="verci-pill-btn"
               onClick={onRetryLyrics}
             >
-              <RefreshCw size={12} /> Retry Lyrics
+              <RefreshCw size={12} /> Retry
             </button>
             <button
               type="button"
-              className="secondary-btn"
+              className="verci-pill-btn"
               onClick={() => fileInputRef.current?.click()}
             >
-              <Upload size={13} /> Import .lrc
+              <Upload size={12} /> Import .lrc
             </button>
-            <button type="button" className="secondary-btn" onClick={onClearCache}>
-              <Trash2 size={13} /> Clear Cache
+            <button type="button" className="verci-pill-btn" onClick={onClearCache}>
+              <Trash2 size={12} /> Clear Cache
             </button>
             <button
               type="button"
-              className="secondary-btn"
+              className="verci-pill-btn"
               onClick={onExportDiagnostics}
             >
               Diagnostics
@@ -643,27 +650,27 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         </div>
       )}
 
+      {/* Border Popover (Unified Verci glass aesthetic) */}
       {activePopover === "border" && (
         <div
-          className="studio-popover popover-center popover-border-studio"
+          className="studio-popover popover-right popover-border-studio"
           role="dialog"
           aria-label="Border Lighting Studio"
         >
-          <div className="popover-head">
-            <span>Screen-Border Lighting</span>
-            <label className="switch-inline">
-              <input
-                type="checkbox"
-                checked={prefs.borderEnabled}
-                onChange={(e) =>
-                  onUpdatePrefs({ borderEnabled: e.target.checked })
-                }
-              />
-              <span>{prefs.borderEnabled ? "On" : "Off"}</span>
-            </label>
+          <div className="verci-toggle-row">
+            <div className="verci-toggle-copy">
+              <span>Screen-Border Lighting</span>
+              <small>Ambient 4-edge frame illumination.</small>
+            </div>
+            <VerciSwitch
+              checked={prefs.borderEnabled}
+              onChange={(val) => onUpdatePrefs({ borderEnabled: val })}
+              ariaLabel="Screen-Border Lighting"
+            />
           </div>
 
-          <div className="popover-subhead">Theme</div>
+          <div className="popover-divider" />
+          <div className="verci-section-label">Theme</div>
           <div className="segmented-row">
             {[
               { id: "default", label: "Default" },
@@ -680,7 +687,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             ))}
           </div>
 
-          <div className="popover-subhead">Animation</div>
+          <div className="verci-section-label">Animation</div>
           <div className="segmented-row wrap">
             {[
               { id: "music_sync", label: "Music Sync" },
@@ -744,13 +751,15 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           <div className="slider-col">
             <div className="popover-head">
               <span>Thickness</span>
-              <strong>{prefs.borderThickness}px</strong>
+              <strong className="tabular-readout">{prefs.borderThickness}px</strong>
             </div>
             <input
               type="range"
+              className="verci-slider"
               min={4}
               max={36}
               value={prefs.borderThickness}
+              style={{ "--val": `${thickPct}%` } as React.CSSProperties}
               onChange={(e) =>
                 onUpdatePrefs({ borderThickness: Number(e.target.value) })
               }
@@ -760,13 +769,15 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           <div className="slider-col">
             <div className="popover-head">
               <span>Glow Intensity</span>
-              <strong>{Math.round(prefs.borderIntensity * 100)}%</strong>
+              <strong className="tabular-readout">{Math.round(prefs.borderIntensity * 100)}%</strong>
             </div>
             <input
               type="range"
+              className="verci-slider"
               min={15}
               max={100}
               value={Math.round(prefs.borderIntensity * 100)}
+              style={{ "--val": `${intensityPct}%` } as React.CSSProperties}
               onChange={(e) =>
                 onUpdatePrefs({ borderIntensity: Number(e.target.value) / 100 })
               }
@@ -778,7 +789,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
               const { activeSakuraPreset } = resolveBorderGlowColors(prefs, palette);
               return (
                 <div className="sakura-border-section">
-                  <div className="popover-subhead">Sakura Glow Harmonies</div>
+                  <div className="verci-section-label">Sakura Glow Harmonies</div>
                   <div className="sakura-preset-grid">
                     {SAKURA_BORDER_PRESETS.map((preset) => {
                       const isSelected = activeSakuraPreset?.id === preset.id;
@@ -819,16 +830,15 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             })()
           ) : (
             <>
-              <label className="toggle-row">
+              <div className="verci-toggle-row compact">
                 <span>Auto-extract colors from album</span>
-                <input
-                  type="checkbox"
+                <VerciSwitch
+                  compact
                   checked={prefs.borderAutoColors}
-                  onChange={(e) =>
-                    onUpdatePrefs({ borderAutoColors: e.target.checked })
-                  }
+                  onChange={(val) => onUpdatePrefs({ borderAutoColors: val })}
+                  ariaLabel="Auto-extract colors from album"
                 />
-              </label>
+              </div>
 
               {!prefs.borderAutoColors && (
                 <div className="wheel-section">
@@ -886,70 +896,64 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
           )}
 
           <div className="two-col-checks">
-            <label className="toggle-row compact">
+            <div className="verci-toggle-row compact">
               <span>2 colors</span>
-              <input
-                type="checkbox"
+              <VerciSwitch
+                compact
                 checked={prefs.borderTwoColors}
-                onChange={(e) =>
-                  onUpdatePrefs({ borderTwoColors: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ borderTwoColors: val })}
+                ariaLabel="2 colors"
               />
-            </label>
-            <label className="toggle-row compact">
+            </div>
+            <div className="verci-toggle-row compact">
               <span>Smooth gradient</span>
-              <input
-                type="checkbox"
+              <VerciSwitch
+                compact
                 checked={prefs.borderSmoothGradient}
-                onChange={(e) =>
-                  onUpdatePrefs({ borderSmoothGradient: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ borderSmoothGradient: val })}
+                ariaLabel="Smooth gradient"
               />
-            </label>
-            <label className="toggle-row compact">
+            </div>
+            <div className="verci-toggle-row compact">
               <span>Invert colors</span>
-              <input
-                type="checkbox"
+              <VerciSwitch
+                compact
                 checked={prefs.borderInvertColors}
-                onChange={(e) =>
-                  onUpdatePrefs({ borderInvertColors: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ borderInvertColors: val })}
+                ariaLabel="Invert colors"
               />
-            </label>
-            <label className="toggle-row compact">
-              <span>Pause on fullscreen</span>
-              <input
-                type="checkbox"
+            </div>
+            <div className="verci-toggle-row compact">
+              <span>Pause fullscreen</span>
+              <VerciSwitch
+                compact
                 checked={prefs.pauseOnFullscreen}
-                onChange={(e) =>
-                  onUpdatePrefs({ pauseOnFullscreen: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ pauseOnFullscreen: val })}
+                ariaLabel="Pause on fullscreen"
               />
-            </label>
-            <label className="toggle-row compact">
+            </div>
+            <div className="verci-toggle-row compact">
               <span>Hide tray icon</span>
-              <input
-                type="checkbox"
+              <VerciSwitch
+                compact
                 checked={prefs.hideTrayIcon}
-                onChange={(e) =>
-                  onUpdatePrefs({ hideTrayIcon: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ hideTrayIcon: val })}
+                ariaLabel="Hide tray icon"
               />
-            </label>
-            <label className="toggle-row compact">
+            </div>
+            <div className="verci-toggle-row compact">
               <span>Start at login</span>
-              <input
-                type="checkbox"
+              <VerciSwitch
+                compact
                 checked={prefs.startAtLogin}
-                onChange={(e) =>
-                  onUpdatePrefs({ startAtLogin: e.target.checked })
-                }
+                onChange={(val) => onUpdatePrefs({ startAtLogin: val })}
+                ariaLabel="Start at login"
               />
-            </label>
+            </div>
           </div>
 
           <div className="popover-divider" />
-          <div className="popover-subhead">Border Displays</div>
+          <div className="verci-section-label">Border Displays</div>
           <div className="chip-group">
             <button
               type="button"
@@ -986,13 +990,14 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         </div>
       )}
 
+      {/* Players Popover */}
       {activePopover === "players" && (
-        <div className="studio-popover popover-right popover-wide" role="dialog" aria-label="Media Players">
+        <div className="studio-popover popover-right" role="dialog" aria-label="Media Players">
           <div className="popover-head">
             <span>Active Media Sessions</span>
             <button
               type="button"
-              className="secondary-btn"
+              className="verci-pill-btn"
               onClick={onRefreshSessions}
             >
               <RefreshCw size={12} /> Refresh

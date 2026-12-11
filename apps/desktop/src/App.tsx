@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Music,
   Pin,
-  Sparkles,
 } from "lucide-react";
 import { buildDemoDocument, STYLES_CATALOG } from "./data/stylesCatalog";
 import {
@@ -656,7 +655,7 @@ export const App: React.FC = () => {
             onClick={() => stepHero(-1)}
             aria-label="Previous lyric style"
           >
-            <ChevronLeft size={24} strokeWidth={1.6} />
+            <ChevronLeft size={28} strokeWidth={1.35} />
           </button>
 
           <button
@@ -665,7 +664,7 @@ export const App: React.FC = () => {
             onClick={() => stepHero(1)}
             aria-label="Next lyric style"
           >
-            <ChevronRight size={24} strokeWidth={1.6} />
+            <ChevronRight size={28} strokeWidth={1.35} />
           </button>
 
           {/* Center Kinetic Stage (isolated 60fps RAF) */}
@@ -706,9 +705,6 @@ export const App: React.FC = () => {
                     Retry LRCLIB
                   </button>
                 )}
-                <span className="hero-track-pill muted">
-                  <Sparkles size={11} /> Demo Preview
-                </span>
               </div>
               <h1 className="hero-style-title">{heroStyleDef.name}</h1>
               <p className="hero-style-desc">{heroStyleDef.description}</p>
@@ -721,7 +717,7 @@ export const App: React.FC = () => {
                     void updatePreferences({ lyricStyle: heroStyleDef.id })
                   }
                 >
-                  {isHeroActive && <Check size={14} strokeWidth={2.6} />}
+                  {isHeroActive && <Check size={15} strokeWidth={2.6} />}
                   <span>{isHeroActive ? "Selected" : "Use Style"}</span>
                 </button>
 
@@ -731,7 +727,7 @@ export const App: React.FC = () => {
                   onClick={() => togglePinStyle(heroStyleDef.id)}
                   title={isHeroPinned ? "Unpin style" : "Pin style"}
                 >
-                  <Pin size={15} />
+                  <Pin size={16} strokeWidth={1.75} />
                 </button>
               </div>
             </div>
