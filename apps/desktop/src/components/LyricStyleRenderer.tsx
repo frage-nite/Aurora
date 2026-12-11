@@ -196,7 +196,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 3. GLYPH (id: "visual" — Swiss kinetic sliding highlighter slab & editorial typography)
+  // 3. GLYPH (id: "visual" — Hardware-accelerated Canvas2D Kinetic Bauhaus Ribbon & Chromatic Slice)
   if (styleId === "visual") {
     return (
       <VisualCascadeStage

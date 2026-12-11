@@ -1,83 +1,62 @@
-import { isConnectorWord } from "./shipWallLayout";
-import { TimedWord, chunkPhraseWords } from "./wordSync";
+import { TimedWord } from "./wordSync";
 
 export type VisualStageMode = "hero" | "card" | "overlay";
-export type GlyphWordRole = "hero" | "counter" | "micro";
 
-export interface GlyphCharFrame {
-  char: string;
-  globalCharIndex: number;
-  delayMs: number;
-}
-
-export interface GlyphWordSpec {
+export interface GlyphRibbonWord {
   index: number;
   text: string;
+  upperText: string;
   startMs: number;
   endMs: number;
-  active: boolean;
-  passed: boolean;
-  progress: number;
-  role: GlyphWordRole;
+  /** Center X along the horizontal ribbon in world px */
+  worldX: number;
+  /** Measured or estimated display width in px */
+  widthPx: number;
+  /** Word height in px */
+  heightPx: number;
   isEmphasis: boolean;
-  chars: GlyphCharFrame[];
 }
 
-export interface GlyphPhraseRow {
-  rowIndex: number;
-  offsetPercent: number;
-  words: GlyphWordSpec[];
+export interface GlyphRibbonPlan {
+  lineKey: string;
+  words: GlyphRibbonWord[];
+  totalWidthPx: number;
+  gapPx: number;
+  fontSizePx: number;
 }
 
-export interface GlyphChoreography {
-  chunkIndex: number;
-  rows: GlyphPhraseRow[];
-  totalChars: number;
-  prevHintText: string | null;
-  nextHintText: string | null;
+export interface GlyphWordSliceVisual {
+  /** Overall opacity 0..1 */
+  opacity: number;
+  /** Base scale multiplier */
+  scale: number;
+  /** Horizontal elastic stretch factor */
+  scaleX: number;
+  /** Vertical compression factor */
+  scaleY: number;
+  /** Kinetic italic shear (tan angle) */
+  skewX: number;
+  /** 0..1 shutter convergence (0 = split open, 1 = locked aligned) */
+  sliceLock: number;
+  /** Horizontal slice displacement amplitude in px */
+  sliceSplitPx: number;
+  /** Chromatic RGB/prism separation in px (decays to 0 after hit) */
+  chromaSplitPx: number;
+  /** Audio-reactive subtle slice ripple amplitude in px */
+  ripplePx: number;
+  isActive: boolean;
+  isPassed: boolean;
 }
 
-export interface GlyphWordDynamics {
-  lift: number;
-  underlineScale: number;
-}
-
-const GLYPH_MINOR_WORDS = new Set([
-  "through",
-  "every",
-  "over",
-  "under",
-  "above",
-  "below",
-  "around",
-  "about",
-  "before",
-  "after",
-  "without",
-  "within",
-  "across",
-  "until",
-  "while",
-  "when",
-  "where",
-  "till",
-  "out",
-  "off",
-  "all",
-  "some",
-  "like",
-  "just",
-]);
-
-function isMinorEditorialWord(text: string): boolean {
-  if (isConnectorWord(text)) return true;
-  const clean = text.toLowerCase().replace(/[^a-z0-9']/g, "");
-  return GLYPH_MINOR_WORDS.has(clean);
+export interface GlyphRibbonCamera {
+  targetX: number;
+  activeIndex: number;
+  lineProgress: number;
 }
 
 /**
  * Computes WCAG-safe high-contrast text ink color (#071310 obsidian or #ffffff pure white)
- * for text sitting on top of any dynamic album-derived accent highlighter slab.
+ * for text sitting on top of any dynamic album-derived accent surface.
  */
 export function pickContrastInk(accentColor: string): string {
   const cleaned = accentColor.trim();
@@ -110,245 +89,256 @@ export function pickContrastInk(accentColor: string): string {
   return lum > 0.42 ? "#071310" : "#ffffff";
 }
 
-/** Returns true when a word carries poetic/nominal stress suitable for editorial display styling. */
-export function isGlyphEmphasisWord(word: TimedWord, totalChunkWords: number): boolean {
-  if (totalChunkWords <= 1) return true;
-  return !isMinorEditorialWord(word.text);
+const MINOR_RIBBON_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "in",
+  "on",
+  "at",
+  "to",
+  "of",
+  "for",
+  "and",
+  "or",
+  "but",
+  "so",
+  "as",
+  "by",
+  "with",
+  "into",
+  "from",
+  "till",
+  "is",
+  "are",
+  "am",
+]);
+
+export function isRibbonEmphasisWord(text: string): boolean {
+  const clean = text.toLowerCase().replace(/[^a-z0-9']/g, "");
+  return clean.length >= 4 && !MINOR_RIBBON_WORDS.has(clean);
 }
 
 /**
- * Selects up to two non-adjacent focal words per chunk to carry expressive editorial serif italics
- * so neighboring words contrast cleanly against upright sans structure.
+ * Builds horizontal ribbon geometry for a lyric line.
+ * Accepts an optional width-measuring callback (Canvas2D measureText) so tests run without a DOM.
  */
-export function selectGlyphEmphasisSet(chunkWords: TimedWord[]): Set<number> {
-  const selected = new Set<number>();
-  if (chunkWords.length === 0) return selected;
-  if (chunkWords.length === 1) {
-    selected.add(chunkWords[0].index);
-    return selected;
-  }
-
-  const scored = chunkWords
-    .map((w, localIdx) => {
-      const cleanLen = w.text.replace(/[^a-z0-9]/gi, "").length || w.text.length;
-      return {
-        localIdx,
-        globalIdx: w.index,
-        cleanLen,
-        isConn: isMinorEditorialWord(w.text),
-      };
-    })
-    .sort((a, b) => {
-      if (a.isConn !== b.isConn) return a.isConn ? 1 : -1;
-      if (b.cleanLen !== a.cleanLen) return b.cleanLen - a.cleanLen;
-      return a.localIdx - b.localIdx;
-    });
-
-  const pickedLocal = new Set<number>();
-  for (const item of scored) {
-    if (item.isConn && pickedLocal.size > 0) continue;
-    if (!pickedLocal.has(item.localIdx - 1) && !pickedLocal.has(item.localIdx + 1)) {
-      pickedLocal.add(item.localIdx);
-      selected.add(item.globalIdx);
-    }
-  }
-
-  if (selected.size === 0) {
-    selected.add(scored[0].globalIdx);
-  }
-  return selected;
-}
-
-/**
- * Assigns each word a distinct typographic contrast role ("hero" | "counter" | "micro").
- */
-export function resolveGlyphWordRole(
-  word: TimedWord,
-  emphasisSet: Set<number>,
-  totalChunkWords: number
-): GlyphWordRole {
-  if (emphasisSet.has(word.index)) return "hero";
-  if (totalChunkWords > 1 && isMinorEditorialWord(word.text)) return "micro";
-  return "counter";
-}
-
-/**
- * Computes a decreasing ease-out wave stagger delay in ms across characters + row entrance wave.
- */
-export function computeGlyphWaveDelayMs(
-  charIndex: number,
-  totalChars: number,
-  rowIndex = 0,
-  maxSpreadMs = 175
-): number {
-  const rowLeadMs = rowIndex * 45;
-  if (totalChars <= 1 || charIndex <= 0) {
-    return rowLeadMs;
-  }
-  const t = Math.min(1, charIndex / (totalChars - 1));
-  const eased = 1 - Math.pow(1 - t, 1.6);
-  return rowLeadMs + Math.round(eased * Math.min(maxSpreadMs, Math.max(70, totalChars * 10)));
-}
-
-/**
- * Splits a 1-4 word rhythmic chunk into 1-2 optically balanced editorial tiers.
- */
-export function splitBalancedGlyphRows(words: TimedWord[]): TimedWord[][] {
-  if (words.length <= 2) {
-    return words.length > 0 ? [words] : [];
-  }
-  if (words.length === 3) {
-    const firstLen = words[0].text.length + words[1].text.length;
-    const secondLen = words[1].text.length + words[2].text.length;
-    const splitAt = firstLen <= secondLen + 3 ? 2 : 1;
-    return [words.slice(0, splitAt), words.slice(splitAt)];
-  }
-  const mid = Math.ceil(words.length / 2);
-  return [words.slice(0, mid), words.slice(mid)];
-}
-
-/**
- * Computes diagonal alternating row offsets (%) across consecutive chunks.
- */
-export function computeGlyphRowOffsetPercent(
-  rowIndex: number,
-  totalRows: number,
-  chunkIndex: number,
-  mode: VisualStageMode
-): number {
-  if (totalRows <= 1) return 0;
-  const amp = mode === "card" ? 3.2 : mode === "hero" ? 4.8 : 5.4;
-  const dir = chunkIndex % 2 === 0 ? -1 : 1;
-  return rowIndex === 0 ? dir * amp : -dir * (amp * 1.1);
-}
-
-/**
- * Computes lightweight GPU word emphasis & hairline progress per active word.
- */
-export function computeGlyphWordDynamics(
-  word: Pick<GlyphWordSpec, "startMs" | "endMs" | "active" | "passed" | "progress">,
-  posMs: number,
-  reducedMotion: boolean
-): GlyphWordDynamics {
-  if (reducedMotion) {
-    return {
-      lift: word.active ? 0.55 : 0,
-      underlineScale: word.active ? 1 : 0,
-    };
-  }
-  if ((posMs >= word.endMs || word.passed) && !word.active) {
-    return { lift: 0, underlineScale: 0 };
-  }
-  if (posMs <= word.startMs && !word.active) {
-    return { lift: 0, underlineScale: 0 };
-  }
-  const span = Math.max(85, word.endMs - word.startMs);
-  const rawP = Math.max(0, Math.min(1, (posMs - word.startMs) / span));
-  const p = rawP <= 0 && word.active ? Math.max(0.45, word.progress || 0.45) : rawP;
-  return {
-    lift: Math.sin(p * Math.PI),
-    underlineScale: Math.max(0.12, p),
-  };
-}
-
-/**
- * Computes asymmetric kinetic tiers, roles, and wave character delays for Glyph.
- */
-export function computeGlyphChoreography(
+export function buildGlyphRibbonPlan(
+  lineKey: string,
   words: TimedWord[],
-  activeWordIndex: number,
-  prevLineText: string | null,
-  nextLineText: string | null,
-  mode: VisualStageMode,
-  reducedMotion: boolean
-): GlyphChoreography {
+  fontSizePx: number,
+  measureWordWidth?: (upperText: string, isEmphasis: boolean) => number
+): GlyphRibbonPlan {
+  const gapPx = Math.round(fontSizePx * 0.68);
   if (words.length === 0) {
-    return {
-      chunkIndex: 0,
-      rows: [],
-      totalChars: 0,
-      prevHintText: null,
-      nextHintText: null,
-    };
+    return { lineKey, words: [], totalWidthPx: 0, gapPx, fontSizePx };
   }
 
-  const chunk = chunkPhraseWords(
-    words,
-    activeWordIndex,
-    mode === "card" ? 3 : 4,
-    mode === "card" ? 16 : 24
-  );
-  const grouped = splitBalancedGlyphRows(chunk.words);
-  const emphasisSet = selectGlyphEmphasisSet(chunk.words);
-
-  const totalChars = chunk.words.reduce((acc, w) => acc + w.text.length, 0);
-  let cursorChar = 0;
-
-  const rows: GlyphPhraseRow[] = grouped.map((rowWords, rowIndex) => {
-    const offsetPercent = computeGlyphRowOffsetPercent(
-      rowIndex,
-      grouped.length,
-      chunk.chunkIndex,
-      mode
-    );
-    const rowSpecs: GlyphWordSpec[] = rowWords.map((w) => {
-      const role = resolveGlyphWordRole(w, emphasisSet, chunk.words.length);
-      const chars: GlyphCharFrame[] = Array.from(w.text).map((ch) => {
-        const idx = cursorChar++;
-        return {
-          char: ch,
-          globalCharIndex: idx,
-          delayMs:
-            reducedMotion || mode === "card"
-              ? 0
-              : computeGlyphWaveDelayMs(idx, totalChars, rowIndex),
-        };
-      });
-      return {
-        index: w.index,
-        text: w.text,
-        startMs: w.startMs,
-        endMs: w.endMs,
-        active: w.active,
-        passed: w.passed,
-        progress: w.progress,
-        role,
-        isEmphasis: role === "hero",
-        chars,
-      };
-    });
+  const measured = words.map((w) => {
+    const upperText = w.text.toUpperCase();
+    const isEmphasis = isRibbonEmphasisWord(w.text);
+    const estWidth = measureWordWidth
+      ? measureWordWidth(upperText, isEmphasis)
+      : Math.max(fontSizePx * 0.7, upperText.length * fontSizePx * (isEmphasis ? 0.62 : 0.56));
     return {
-      rowIndex,
-      offsetPercent,
-      words: rowSpecs,
+      w,
+      upperText,
+      isEmphasis,
+      widthPx: Math.ceil(estWidth),
+      heightPx: Math.ceil(fontSizePx * 1.25),
+    };
+  });
+
+  let cursorX = 0;
+  const ribbonWords: GlyphRibbonWord[] = measured.map((item, idx) => {
+    const worldX = cursorX + item.widthPx * 0.5;
+    cursorX += item.widthPx + (idx < measured.length - 1 ? gapPx : 0);
+    return {
+      index: item.w.index,
+      text: item.w.text,
+      upperText: item.upperText,
+      startMs: item.w.startMs,
+      endMs: item.w.endMs,
+      worldX,
+      widthPx: item.widthPx,
+      heightPx: item.heightPx,
+      isEmphasis: item.isEmphasis,
     };
   });
 
   return {
-    chunkIndex: chunk.chunkIndex,
-    rows,
-    totalChars,
-    prevHintText:
-      chunk.chunkIndex > 0
-        ? chunk.prevWords.map((w) => w.text).join(" ")
-        : prevLineText,
-    nextHintText: nextLineText,
+    lineKey,
+    words: ribbonWords,
+    totalWidthPx: cursorX,
+    gapPx,
+    fontSizePx,
   };
 }
 
 /**
- * Crisp 2D GPU-composited weightless ambient camera float (zero blurry sub-pixel 3D rotation).
+ * Computes the horizontal camera target X (centering on the active word with smooth lead-in)
+ * and overall line progress 0..1.
  */
-export function computeGlyphAmbientTransform(
-  timeMs: number,
-  pulseBoost: number,
-  reducedMotion: boolean,
-  mode: VisualStageMode
-): string {
-  if (reducedMotion || mode === "card") {
-    return "translate3d(0px, 0px, 0) scale(1)";
+export function evaluateGlyphRibbonCamera(
+  plan: GlyphRibbonPlan,
+  posMs: number
+): GlyphRibbonCamera {
+  if (plan.words.length === 0) {
+    return { targetX: 0, activeIndex: 0, lineProgress: 0 };
   }
-  const driftX = Math.sin(timeMs / 2800) * 4.2;
-  const driftY = Math.cos(timeMs / 3200) * 2.8;
-  return `translate3d(${driftX.toFixed(2)}px, ${driftY.toFixed(2)}px, 0) scale(${pulseBoost.toFixed(4)})`;
+
+  let activeIdx = 0;
+  for (let i = 0; i < plan.words.length; i++) {
+    const w = plan.words[i];
+    if (posMs >= w.startMs) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  const cur = plan.words[activeIdx];
+  const next = plan.words[activeIdx + 1];
+  const lineStart = plan.words[0].startMs;
+  const lineEnd = plan.words[plan.words.length - 1].endMs;
+  const lineProgress = Math.max(
+    0,
+    Math.min(1, (posMs - lineStart) / Math.max(120, lineEnd - lineStart))
+  );
+
+  // Subtle predictive glide toward the next word in the last 25% of a sustained word
+  let targetX = cur.worldX;
+  if (next) {
+    const span = Math.max(80, cur.endMs - cur.startMs);
+    const localP = Math.max(0, Math.min(1, (posMs - cur.startMs) / span));
+    if (localP > 0.72) {
+      const lookAhead = ((localP - 0.72) / 0.28) * 0.14;
+      targetX = cur.worldX + (next.worldX - cur.worldX) * lookAhead;
+    }
+  }
+
+  return {
+    targetX,
+    activeIndex: activeIdx,
+    lineProgress,
+  };
+}
+
+/**
+ * Evaluates kinetic slice shutter snap, elastic velocity shear, chromatic prism convergence,
+ * and audio-reactive ripple for an individual word along the ribbon.
+ */
+export function evaluateGlyphWordSlice(
+  word: GlyphRibbonWord,
+  isActiveWord: boolean,
+  posMs: number,
+  beatPulse: number,
+  reducedMotion: boolean
+): GlyphWordSliceVisual {
+  const isPassed = !isActiveWord && posMs >= word.endMs;
+  const isUpcoming = !isActiveWord && posMs < word.startMs;
+
+  if (reducedMotion) {
+    return {
+      opacity: isActiveWord ? 1 : isPassed ? 0.56 : 0.42,
+      scale: isActiveWord ? 1.12 : 0.9,
+      scaleX: 1,
+      scaleY: 1,
+      skewX: 0,
+      sliceLock: 1,
+      sliceSplitPx: 0,
+      chromaSplitPx: 0,
+      ripplePx: 0,
+      isActive: isActiveWord,
+      isPassed,
+    };
+  }
+
+  if (isUpcoming) {
+    // Anticipate slightly right before onset
+    const timeToHit = word.startMs - posMs;
+    const preGlow = timeToHit < 220 ? 1 - timeToHit / 220 : 0;
+    return {
+      opacity: 0.36 + preGlow * 0.18,
+      scale: 0.86 + preGlow * 0.05,
+      scaleX: 1,
+      scaleY: 1,
+      skewX: 0,
+      sliceLock: 1,
+      sliceSplitPx: 0,
+      chromaSplitPx: 0,
+      ripplePx: 0,
+      isActive: false,
+      isPassed: false,
+    };
+  }
+
+  if (isPassed) {
+    const sinceEnd = Math.max(0, posMs - word.endMs);
+    const settle = Math.min(1, sinceEnd / 200);
+    const easeSettle = 1 - Math.pow(1 - settle, 2);
+    return {
+      opacity: 0.95 - easeSettle * 0.52,
+      scale: 1.14 - easeSettle * 0.28,
+      scaleX: 1,
+      scaleY: 1,
+      skewX: 0,
+      sliceLock: 1,
+      sliceSplitPx: 0,
+      chromaSplitPx: 0,
+      ripplePx: 0,
+      isActive: false,
+      isPassed: true,
+    };
+  }
+
+  // Active word: snappy shutter slice convergence + elastic horizontal shear + chromatic prism hit
+  const elapsed = Math.max(0, posMs - word.startMs);
+  const hitDuration = 220;
+  const t = Math.min(1, elapsed / hitDuration);
+  const easeOutExpo = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
+
+  // Underdamped overshoot for elastic punch
+  const overshoot =
+    t < 1 ? Math.exp(-5.2 * t) * Math.sin(t * Math.PI * 2.4) * 0.11 : 0;
+
+  const scale = (word.isEmphasis ? 1.18 : 1.12) + overshoot;
+  const stretchImpulse = t < 1 ? (1 - easeOutExpo) * 0.14 : 0;
+  const scaleX = 1 + stretchImpulse;
+  const scaleY = 1 - stretchImpulse * 0.42;
+  const skewX = t < 1 ? -(1 - easeOutExpo) * 0.19 : 0;
+
+  const sliceSplitPx = t < 1 ? (1 - easeOutExpo) * 22 : 0;
+  const chromaSplitPx = t < 1 ? (1 - easeOutExpo) * 12 : 0;
+
+  const clampedBeat = Math.max(0, Math.min(1, beatPulse));
+  const ripplePx = clampedBeat > 0.04 ? clampedBeat * 3.4 : 0;
+
+  return {
+    opacity: 1,
+    scale,
+    scaleX,
+    scaleY,
+    skewX,
+    sliceLock: easeOutExpo,
+    sliceSplitPx,
+    chromaSplitPx,
+    ripplePx,
+    isActive: true,
+    isPassed: false,
+  };
+}
+
+/**
+ * Computes continuous linear marquee ticker scroll offset (wrapping cleanly across span).
+ */
+export function computeGlyphTickerOffset(
+  timeMs: number,
+  loopSpanPx: number,
+  speedPxPerSec = 42,
+  reducedMotion = false
+): number {
+  if (reducedMotion || loopSpanPx <= 1) return 0;
+  const px = ((timeMs / 1000) * speedPxPerSec) % loopSpanPx;
+  return -px;
 }

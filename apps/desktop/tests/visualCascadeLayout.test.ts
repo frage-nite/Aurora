@@ -2,127 +2,100 @@ import { describe, expect, it } from "vitest";
 import { STYLES_CATALOG, buildDemoDocument } from "../src/data/stylesCatalog";
 import { computeActiveFrame } from "../src/utils/wordSync";
 import {
-  computeGlyphAmbientTransform,
-  computeGlyphChoreography,
-  computeGlyphRowOffsetPercent,
-  computeGlyphWaveDelayMs,
-  computeGlyphWordDynamics,
-  isGlyphEmphasisWord,
+  buildGlyphRibbonPlan,
+  computeGlyphTickerOffset,
+  evaluateGlyphRibbonCamera,
+  evaluateGlyphWordSlice,
+  isRibbonEmphasisWord,
   pickContrastInk,
-  resolveGlyphWordRole,
-  selectGlyphEmphasisSet,
-  splitBalancedGlyphRows,
 } from "../src/utils/visualCascadeLayout";
 
-describe("visualCascadeLayout (Glyph high-contrast sliding viewfinder)", () => {
-  it("preserves slot 3 (id: visual) as Glyph with clean description and WCAG ink contrast", () => {
+describe("visualCascadeLayout (Glyph Kinetic Bauhaus Ribbon & Chromatic Slice)", () => {
+  it("preserves slot 3 (id: visual) as Glyph with electric carbon/cyan identity and WCAG contrast", () => {
     const slot3 = STYLES_CATALOG[2];
     expect(slot3.id).toBe("visual");
     expect(slot3.name).toBe("Glyph");
-    expect(slot3.heroGradient).toContain("#09352c");
-    expect(slot3.description.toLowerCase()).not.toContain("icon");
-    expect(slot3.description.toLowerCase()).not.toContain("watermark");
+    expect(slot3.accentHex).toBe("#38bdf8");
+    expect(slot3.heroGradient).toContain("#090d14");
+    expect(slot3.description.toLowerCase()).toContain("ribbon");
     expect(slot3.demoLines).toHaveLength(3);
 
-    // Light luminous accents must flip ink to dark obsidian; dark album accents stay pure white
-    expect(pickContrastInk("#99f6e4")).toBe("#071310");
+    expect(pickContrastInk("#38bdf8")).toBe("#071310");
     expect(pickContrastInk("#ffffff")).toBe("#071310");
-    expect(pickContrastInk("#fde68a")).toBe("#071310");
     expect(pickContrastInk("#1e1b4b")).toBe("#ffffff");
     expect(pickContrastInk("#831843")).toBe("#ffffff");
   });
 
-  it("computes ease-out character wave delays with tier lead staggering", () => {
-    const r0c0 = computeGlyphWaveDelayMs(0, 12, 0);
-    const r0c1 = computeGlyphWaveDelayMs(1, 12, 0);
-    const r0c10 = computeGlyphWaveDelayMs(10, 12, 0);
-    const r0c11 = computeGlyphWaveDelayMs(11, 12, 0);
-    const r1c0 = computeGlyphWaveDelayMs(0, 12, 1);
-
-    expect(r0c0).toBe(0);
-    expect(r0c1).toBeGreaterThan(r0c0);
-    expect(r0c1 - r0c0).toBeGreaterThanOrEqual(r0c11 - r0c10);
-    expect(r1c0).toBeGreaterThan(r0c0);
-  });
-
-  it("assigns distinct hero / counter / micro roles and alternates serif vs sans cleanly", () => {
+  it("builds horizontal ribbon coordinates monotonically with emphasis tagging", () => {
     const doc = buildDemoDocument("visual");
-    const words = computeActiveFrame(doc, 0).words; // "Gold on the water, fire in the sky"
-    const chunk0 = words.slice(0, 4);
-    const em0 = selectGlyphEmphasisSet(chunk0);
+    const frame = computeActiveFrame(doc, 0);
+    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
 
-    expect(isGlyphEmphasisWord(chunk0[0], 4)).toBe(true);
-    expect(isGlyphEmphasisWord(chunk0[1], 4)).toBe(false);
-    expect(resolveGlyphWordRole(chunk0[0], em0, 4)).toBe("hero");
-    expect(resolveGlyphWordRole(chunk0[1], em0, 4)).toBe("micro");
-    expect(resolveGlyphWordRole(chunk0[2], em0, 4)).toBe("micro");
-    expect(resolveGlyphWordRole(chunk0[3], em0, 4)).toBe("hero");
+    expect(plan.words.length).toBe(frame.words.length);
+    expect(plan.totalWidthPx).toBeGreaterThan(200);
+    expect(isRibbonEmphasisWord("water,")).toBe(true);
+    expect(isRibbonEmphasisWord("on")).toBe(false);
+    expect(isRibbonEmphasisWord("the")).toBe(false);
 
-    const rows4 = splitBalancedGlyphRows(chunk0);
-    expect(rows4).toHaveLength(2);
-    expect(rows4[0].map((w) => w.text)).toEqual(["Gold", "on"]);
-    expect(rows4[1].map((w) => w.text)).toEqual(["the", "water,"]);
-
-    const line1 = buildDemoDocument("visual").lines[1];
-    const w1 = computeActiveFrame({ ...doc, lines: [line1] }, line1.startMs ?? 3400).words;
-    const em1 = selectGlyphEmphasisSet(w1.slice(0, 3)); // Echoes drift through
-    expect(resolveGlyphWordRole(w1[0], em1, 3)).toBe("hero");
-    expect(resolveGlyphWordRole(w1[1], em1, 3)).toBe("counter");
-    expect(resolveGlyphWordRole(w1[2], em1, 3)).toBe("micro");
+    for (let i = 1; i < plan.words.length; i++) {
+      expect(plan.words[i].worldX).toBeGreaterThan(plan.words[i - 1].worldX);
+    }
   });
 
-  it("computes asymmetric diagonal row offsets and smooth GPU progress dynamics", () => {
+  it("tracks active word smoothly with horizontal ribbon camera", () => {
     const doc = buildDemoDocument("visual");
-    const words = computeActiveFrame(doc, 0).words;
+    const frame = computeActiveFrame(doc, 0);
+    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
 
-    const choreo = computeGlyphChoreography(
-      words,
-      3,
-      "Prev hint",
-      "Next hint",
-      "hero",
-      false
-    );
-    expect(choreo.rows[0].offsetPercent).toBeLessThan(0);
-    expect(choreo.rows[1].offsetPercent).toBeGreaterThan(0);
-    expect(computeGlyphRowOffsetPercent(0, 2, 1, "hero")).toBeGreaterThan(0);
-    expect(computeGlyphRowOffsetPercent(0, 1, 0, "overlay")).toBe(0);
+    const camStart = evaluateGlyphRibbonCamera(plan, plan.words[0].startMs + 10);
+    expect(camStart.activeIndex).toBe(0);
+    expect(camStart.targetX).toBeCloseTo(plan.words[0].worldX, 1);
 
-    const sampleWord = choreo.rows[0].words[0];
-    const before = computeGlyphWordDynamics(
-      { ...sampleWord, active: false, passed: false, progress: 0 },
-      sampleWord.startMs - 50,
-      false
-    );
-    const mid = computeGlyphWordDynamics(
-      { ...sampleWord, active: true, passed: false, progress: 0.5 },
-      (sampleWord.startMs + sampleWord.endMs) / 2,
-      false
-    );
-    const after = computeGlyphWordDynamics(
-      { ...sampleWord, active: false, passed: true, progress: 1 },
-      sampleWord.endMs + 50,
-      false
-    );
-
-    expect(before.underlineScale).toBe(0);
-    expect(mid.lift).toBeGreaterThan(0.8);
-    expect(mid.underlineScale).toBeGreaterThan(0.45);
-    expect(after.lift).toBe(0);
-
-    const rmActive = computeGlyphWordDynamics({ ...sampleWord, active: true }, 0, true);
-    expect(rmActive.underlineScale).toBe(1);
+    const w3 = plan.words[3];
+    const camMid = evaluateGlyphRibbonCamera(plan, w3.startMs + 20);
+    expect(camMid.activeIndex).toBe(3);
+    expect(camMid.targetX).toBeGreaterThan(camStart.targetX);
+    expect(camMid.lineProgress).toBeGreaterThan(0.2);
   });
 
-  it("freezes GPU ambient transform under reducedMotion or card mode", () => {
-    expect(computeGlyphAmbientTransform(1000, 1.04, true, "hero")).toBe(
-      computeGlyphAmbientTransform(9000, 1.04, true, "hero")
-    );
-    expect(computeGlyphAmbientTransform(1000, 1.04, false, "card")).toBe(
-      computeGlyphAmbientTransform(9000, 1.04, false, "card")
-    );
-    expect(computeGlyphAmbientTransform(1000, 1, false, "hero")).not.toBe(
-      computeGlyphAmbientTransform(2800, 1, false, "hero")
-    );
+  it("evaluates sliced shutter convergence, elastic shear, chromatic prism hit, and beat ripple", () => {
+    const doc = buildDemoDocument("visual");
+    const frame = computeActiveFrame(doc, 0);
+    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
+    const w0 = plan.words[0];
+
+    const onset = evaluateGlyphWordSlice(w0, true, w0.startMs + 15, 0.5, false);
+    const settled = evaluateGlyphWordSlice(w0, true, w0.startMs + 260, 0.8, false);
+    const passed = evaluateGlyphWordSlice(w0, false, w0.endMs + 220, 0, false);
+    const upcoming = evaluateGlyphWordSlice(w0, false, w0.startMs - 500, 0, false);
+
+    expect(onset.sliceSplitPx).toBeGreaterThan(8);
+    expect(onset.chromaSplitPx).toBeGreaterThan(4);
+    expect(Math.abs(onset.skewX)).toBeGreaterThan(0.05);
+    expect(onset.scaleX).toBeGreaterThan(1.03);
+
+    expect(settled.sliceSplitPx).toBe(0);
+    expect(settled.chromaSplitPx).toBe(0);
+    expect(settled.skewX).toBe(0);
+    expect(settled.ripplePx).toBeGreaterThan(2);
+
+    expect(passed.isPassed).toBe(true);
+    expect(passed.opacity).toBeLessThan(0.5);
+    expect(upcoming.opacity).toBeLessThan(0.5);
+
+    const reduced = evaluateGlyphWordSlice(w0, true, w0.startMs + 15, 0.9, true);
+    expect(reduced.sliceSplitPx).toBe(0);
+    expect(reduced.chromaSplitPx).toBe(0);
+    expect(reduced.ripplePx).toBe(0);
+    expect(reduced.skewX).toBe(0);
+  });
+
+  it("computes continuous marquee ticker offset and freezes under reducedMotion", () => {
+    const o1 = computeGlyphTickerOffset(0, 300, 40, false);
+    const o2 = computeGlyphTickerOffset(1500, 300, 40, false);
+    expect(o1).toBeCloseTo(0);
+    expect(o2).toBeCloseTo(-60, 1);
+
+    expect(computeGlyphTickerOffset(1500, 300, 40, true)).toBe(0);
   });
 });

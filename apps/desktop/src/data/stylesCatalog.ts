@@ -53,12 +53,12 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     category: "Kinetic type",
     name: "Glyph",
     description:
-      "Gliding Swiss accent slab with calligraphic serif–sans kinetic contrast.",
+      "Horizontal kinetic ribbon with sliced shutter snaps, chromatic hits, and Bauhaus crosshairs.",
     heroGradient:
-      "radial-gradient(circle at 88% 58%, rgba(222, 198, 108, 0.56) 0%, transparent 45%), radial-gradient(circle at 36% 42%, rgba(20, 102, 79, 0.9) 0%, #09352c 62%, #051613 100%)",
+      "radial-gradient(circle at 84% 52%, rgba(56, 189, 248, 0.38) 0%, transparent 46%), radial-gradient(circle at 18% 72%, rgba(251, 113, 133, 0.24) 0%, transparent 44%), radial-gradient(circle at 46% 44%, #101926 0%, #090d14 64%, #04060a 100%)",
     cardGradient:
-      "radial-gradient(circle at 92% 65%, rgba(224, 200, 112, 0.7) 0%, transparent 48%), linear-gradient(135deg, #094538 0%, #156651 56%, #0c3329 100%)",
-    accentHex: "#99f6e4",
+      "radial-gradient(circle at 86% 62%, rgba(56, 189, 248, 0.45) 0%, transparent 48%), linear-gradient(135deg, #0b121c 0%, #152236 58%, #0a0e16 100%)",
+    accentHex: "#38bdf8",
     demoLines: [
       "Gold on the water, fire in the sky",
       "Echoes drift through silver midnight light",

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { resolveFontFamily } from "../data/stylesCatalog";
 import {
   AudioFeatures,
@@ -9,18 +9,17 @@ import {
 import {
   LiveClockAnchor,
   PlaybackClockPll,
-  TimedWord,
   advanceSmoothPlaybackClock,
   computeActiveFrame,
   resolveAnchoredTargetMs,
 } from "../utils/wordSync";
 import {
-  GlyphChoreography,
+  GlyphRibbonPlan,
   VisualStageMode,
-  computeGlyphAmbientTransform,
-  computeGlyphChoreography,
-  computeGlyphWordDynamics,
-  pickContrastInk,
+  buildGlyphRibbonPlan,
+  computeGlyphTickerOffset,
+  evaluateGlyphRibbonCamera,
+  evaluateGlyphWordSlice,
 } from "../utils/visualCascadeLayout";
 
 interface VisualCascadeStageProps {
@@ -38,57 +37,29 @@ interface VisualCascadeStageProps {
   audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
 }
 
-interface DiscreteGlyphState {
-  lineIndex: number;
-  lineKey: string;
-  lineText: string;
-  words: TimedWord[];
-  activeWordIndex: number;
-  prevLineText: string | null;
-  nextLineText: string | null;
-  hidden: boolean;
-}
-
-interface ExitingGlyphChunk {
-  key: string;
-  choreo: GlyphChoreography;
-}
-
-interface PlateRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  ready: boolean;
+interface WordSprite {
+  canvas: HTMLCanvasElement;
+  cssW: number;
+  cssH: number;
 }
 
 const SHARED_GLYPH_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
-function extractGlyphSnapshot(doc: LyricsDocument, posMs: number): DiscreteGlyphState {
-  const frame = computeActiveFrame(doc, posMs);
-  const hidden = frame.isIntro || frame.isInstrumentalGap || frame.words.length === 0;
-  return {
-    lineIndex: frame.lineIndex,
-    lineKey: `${doc.trackKey}::${frame.line?.id ?? `line-${frame.lineIndex}`}`,
-    lineText: frame.line?.text ?? "",
-    words: frame.words,
-    activeWordIndex: Math.max(0, frame.activeWordIndex),
-    prevLineText: frame.prevLines[frame.prevLines.length - 1]?.text ?? null,
-    nextLineText: frame.nextLines[0]?.text ?? null,
-    hidden,
-  };
-}
+const DEFAULT_GROTESK_STACK =
+  '"Jost", "Montserrat", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+const MONO_STACK = '"JetBrains Mono", Consolas, monospace';
 
-function isSerifUserFont(fontId: string): boolean {
-  return /georgia|fraunces|bodoni|instrument|playfair/i.test(fontId);
-}
+const SLICES_COUNT = 6;
+const MAX_SPRITE_CACHE = 180;
 
 /**
- * High-contrast Swiss Kinetic Viewfinder stage (`Glyph` / id: "visual").
- * Renders crisp editorial typography on any wallpaper or pitch-black background using a
- * damped-spring GPU sliding accent highlighter slab, Fraunces–sans scale contrast, and
- * monotonic VSync clock synchronization without React per-frame overhead.
+ * Hardware-accelerated native-VSync Skia 2D Canvas renderer for Glyph (`id: "visual"`).
+ * Kinetic Bauhaus Ribbon & Chromatic Slice:
+ * - Zero React per-frame state diffs, zero CSS clip-path/text-shadow repaints, zero ctx.shadowBlur
+ * - Cached HiDPI offscreen word sprites with baked subpixel dark ink backing
+ * - 6-strip horizontal shutter slice convergence + elastic velocity shear + chromatic prism hit
+ * - Damped horizontal ribbon camera, Bauhaus focal brackets, and continuous background marquee ticker
  */
 export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
   doc,
@@ -104,25 +75,14 @@ export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
   clockAnchorRef,
   audioFeaturesRef,
 }) => {
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const slotRef = useRef<HTMLDivElement | null>(null);
-  const plateRef = useRef<HTMLDivElement | null>(null);
-  const wordRefs = useRef<Map<number, HTMLSpanElement>>(new Map());
-
-  const plateCurrentRef = useRef<PlateRect>({ x: 0, y: 0, w: 0, h: 0, ready: false });
-  const plateTargetRef = useRef<PlateRect>({ x: 0, y: 0, w: 0, h: 0, ready: false });
-  const lastPlateChunkRef = useRef<string>("");
-
-  const pllRef = useRef<PlaybackClockPll>({
-    smoothedPosMs: positionMs,
-    lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
-    lastTrackKey: doc.trackKey,
-  });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const propsRef = useRef({
     doc,
     positionMs,
     preferences,
+    palette,
     audioFeatures,
     mode,
     reducedMotion,
@@ -136,6 +96,7 @@ export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
     doc,
     positionMs,
     preferences,
+    palette,
     audioFeatures,
     mode,
     reducedMotion,
@@ -146,252 +107,186 @@ export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
     audioFeaturesRef,
   };
 
-  const sizeScale =
-    mode === "card" ? 0.43 : (preferences.lyricSizePercent || 100) / 100;
-  const effScale = mode === "hero" ? Math.min(sizeScale, 1.12) : sizeScale;
-
-  const baseFontFamily = resolveFontFamily(preferences.lyricFont);
-  const displaySerifFamily = isSerifUserFont(preferences.lyricFont)
-    ? baseFontFamily
-    : '"Fraunces", "Instrument Serif", Georgia, serif';
-
-  const colors = useMemo(() => {
-    const accent = preferences.matchAlbumCover
-      ? mode === "hero" || mode === "card"
-        ? "#99f6e4"
-        : palette.accent || "#99f6e4"
-      : preferences.lyricHighlightColor || palette.accent || "#99f6e4";
-    return {
-      text: preferences.matchAlbumCover
-        ? "#ffffff"
-        : preferences.lyricTextColor || "#ffffff",
-      accentBg: accent,
-      accentInk: pickContrastInk(accent),
-    };
-  }, [
-    preferences.matchAlbumCover,
-    preferences.lyricTextColor,
-    preferences.lyricHighlightColor,
-    palette.accent,
-    mode,
-  ]);
-
-  const initialPos = useMemo(() => {
-    if (autoPlayDemo) {
-      const cycleMs = Math.max(3400, doc.lines.length * 3400);
-      const elapsed =
-        typeof performance !== "undefined"
-          ? Math.max(0, performance.now() - SHARED_GLYPH_ORIGIN_PERF)
-          : 0;
-      return reducedMotion ? 1600 : elapsed % cycleMs;
-    }
-    return positionMs;
-  }, [autoPlayDemo, doc.lines.length, reducedMotion]);
-
-  const currentTimeRef = useRef<number>(initialPos);
-
-  const [snap, setSnap] = useState<DiscreteGlyphState>(() =>
-    extractGlyphSnapshot(doc, initialPos)
-  );
-  const snapRef = useRef(snap);
-  snapRef.current = snap;
-
-  const choreo = useMemo(
-    () =>
-      computeGlyphChoreography(
-        snap.words,
-        snap.activeWordIndex,
-        snap.prevLineText,
-        snap.nextLineText,
-        mode,
-        reducedMotion
-      ),
-    [
-      snap.words,
-      snap.activeWordIndex,
-      snap.prevLineText,
-      snap.nextLineText,
-      mode,
-      reducedMotion,
-    ]
-  );
-  const choreoRef = useRef(choreo);
-  choreoRef.current = choreo;
-
-  const chunkSignature = `${snap.lineKey}::c-${choreo.chunkIndex}`;
-  const prevChunkRef = useRef<{ sig: string; hidden: boolean; choreo: GlyphChoreography }>({
-    sig: chunkSignature,
-    hidden: snap.hidden,
-    choreo,
+  const pllRef = useRef<PlaybackClockPll>({
+    smoothedPosMs: positionMs,
+    lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
+    lastTrackKey: doc.trackKey,
   });
 
-  const [exitingChunk, setExitingChunk] = useState<ExitingGlyphChunk | null>(null);
-  const exitTimerRef = useRef<number | null>(null);
+  const sizeRef = useRef<{ cssW: number; cssH: number }>({
+    cssW: mode === "card" ? 260 : 880,
+    cssH: mode === "card" ? 112 : 300,
+  });
 
+  const fontEpochRef = useRef(0);
+  const spriteCacheRef = useRef<Map<string, WordSprite>>(new Map());
+  const planCacheRef = useRef<{ sig: string; plan: GlyphRibbonPlan | null }>({
+    sig: "",
+    plan: null,
+  });
+  const camRef = useRef({
+    x: 0,
+    bracketW: 120,
+    lineKey: "",
+    ariaLineKey: "",
+    whisperCacheKey: "",
+    whisperText: "",
+    tickerCacheKey: "",
+    tickerText: "",
+    tickerLoopW: 240,
+  });
+  const paintOnceRef = useRef<(() => void) | null>(null);
+
+  // Preload geometric grotesque + mono fonts cleanly
   useEffect(() => {
-    if (mode === "card") {
-      const next = extractGlyphSnapshot(doc, positionMs);
-      const cur = snapRef.current;
-      if (
-        next.lineKey !== cur.lineKey ||
-        next.activeWordIndex !== cur.activeWordIndex ||
-        next.hidden !== cur.hidden
-      ) {
-        setSnap(next);
+    if (typeof document === "undefined" || !document.fonts) return;
+    let alive = true;
+    Promise.allSettled([
+      document.fonts.load('700 48px "Jost"'),
+      document.fonts.load('800 48px "Jost"'),
+      document.fonts.load('500 14px "JetBrains Mono"'),
+      document.fonts.ready,
+    ]).then(() => {
+      if (alive) {
+        spriteCacheRef.current.clear();
+        planCacheRef.current = { sig: "", plan: null };
+        fontEpochRef.current += 1;
       }
-      currentTimeRef.current = positionMs;
-    }
-  }, [doc, mode, positionMs]);
-
-  useEffect(() => {
-    const prev = prevChunkRef.current;
-    prevChunkRef.current = { sig: chunkSignature, hidden: snap.hidden, choreo };
-
-    if (mode === "card" || reducedMotion) {
-      setExitingChunk(null);
-      return;
-    }
-
-    if (prev.sig !== chunkSignature && !prev.hidden && prev.choreo.rows.length > 0) {
-      const prevTrack = prev.sig.split("::")[0];
-      const nextTrack = chunkSignature.split("::")[0];
-      if (prevTrack === nextTrack) {
-        setExitingChunk({
-          key: `${prev.sig}::exit::${chunkSignature}`,
-          choreo: prev.choreo,
-        });
-        if (exitTimerRef.current !== null) {
-          window.clearTimeout(exitTimerRef.current);
-        }
-        exitTimerRef.current = window.setTimeout(() => {
-          setExitingChunk(null);
-          exitTimerRef.current = null;
-        }, 160);
-      } else {
-        setExitingChunk(null);
-      }
-    }
-  }, [chunkSignature, snap.hidden, choreo, mode, reducedMotion]);
-
-  useEffect(() => {
+    });
     return () => {
-      if (exitTimerRef.current !== null) {
-        window.clearTimeout(exitTimerRef.current);
-      }
+      alive = false;
     };
   }, []);
 
-  // Measure active word bounding rect cleanly whenever active word or chunk changes (0 per-frame DOM reads!)
-  const measureActiveWordRect = () => {
-    const slotEl = slotRef.current;
-    const plateEl = plateRef.current;
-    if (!slotEl || !plateEl || snapRef.current.hidden) {
-      plateTargetRef.current.ready = false;
-      if (plateEl) plateEl.style.opacity = "0";
-      return;
-    }
+  // Track canvas container dimensions via ResizeObserver (0 per-frame layout reads!)
+  useEffect(() => {
+    const targetEl = canvasRef.current ?? containerRef.current;
+    if (!targetEl) return;
 
-    const activeEl = wordRefs.current.get(snapRef.current.activeWordIndex);
-    if (!activeEl) {
-      plateTargetRef.current.ready = false;
-      plateEl.style.opacity = "0";
-      return;
-    }
-
-    const slotRect = slotEl.getBoundingClientRect();
-    const wordRect = activeEl.getBoundingClientRect();
-    const sx = slotRect.width / Math.max(1, slotEl.offsetWidth);
-    const sy = slotRect.height / Math.max(1, slotEl.offsetHeight);
-
-    const padX = mode === "card" ? 8 : 16 * effScale;
-    const padY = mode === "card" ? 3 : 5 * effScale;
-
-    const target: PlateRect = {
-      x: (wordRect.left - slotRect.left) / sx - padX,
-      y: (wordRect.top - slotRect.top) / sy - padY,
-      w: wordRect.width / sx + padX * 2,
-      h: wordRect.height / sy + padY * 2,
-      ready: true,
-    };
-
-    const isNewChunk = lastPlateChunkRef.current !== chunkSignature;
-    lastPlateChunkRef.current = chunkSignature;
-    plateTargetRef.current = target;
-
-    // Snap immediately on first paint, reduced motion, card mode, or new phrase chunk
-    // so the plate starts cleanly around the entering lead word without cross-screen whip
-    if (mode === "card" || reducedMotion || !plateCurrentRef.current.ready || isNewChunk) {
-      plateCurrentRef.current = { ...target };
-      plateEl.style.transform = `translate3d(${target.x.toFixed(2)}px, ${target.y.toFixed(
-        2
-      )}px, 0) scale(${(target.w / 100).toFixed(4)}, ${(target.h / 100).toFixed(4)})`;
-      plateEl.style.opacity = "1";
-    }
-  };
-
-  useLayoutEffect(() => {
-    measureActiveWordRect();
-
-    // Update static dynamics immediately for card / reduced-motion modes
-    const pos = mode === "card" ? positionMs : currentTimeRef.current;
-    for (const row of choreo.rows) {
-      for (const w of row.words) {
-        const el = wordRefs.current.get(w.index);
-        if (!el) continue;
-        const dyn = computeGlyphWordDynamics(w, pos, reducedMotion);
-        el.style.setProperty("--word-lift", dyn.lift.toFixed(3));
-        el.style.setProperty("--underline-scale", dyn.underlineScale.toFixed(3));
+    const updateSize = () => {
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width > 4 && rect.height > 4) {
+        sizeRef.current = { cssW: rect.width, cssH: rect.height };
+        if (propsRef.current.reducedMotion) {
+          paintOnceRef.current?.();
+        }
       }
-    }
-    if ((reducedMotion || mode === "card") && stageRef.current) {
-      stageRef.current.style.transform = computeGlyphAmbientTransform(pos, 1, reducedMotion, mode);
-    }
-  });
-
-  // Re-measure cleanly after web fonts load or slot resizes
-  useEffect(() => {
-    let alive = true;
-    const ro =
-      typeof ResizeObserver !== "undefined" && slotRef.current
-        ? new ResizeObserver(() => {
-            if (alive) measureActiveWordRect();
-          })
-        : null;
-    if (ro && slotRef.current) {
-      ro.observe(slotRef.current);
-    }
-    if (typeof document !== "undefined" && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
-        if (alive) measureActiveWordRect();
-      });
-    }
-    return () => {
-      alive = false;
-      ro?.disconnect();
     };
-  }, [mode, effScale]);
+    updateSize();
 
-  // Unified native-vsync compositor loop (zero React re-renders per frame)
-  useEffect(() => {
-    if (mode === "card") {
-      return;
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(targetEl);
+      return () => ro.disconnect();
     }
+    window.addEventListener("resize", updateSize);
+    return () => window.removeEventListener("resize", updateSize);
+  }, []);
 
+  useEffect(() => {
     let raf = 0;
-    let lastPerf = 0;
     let disposed = false;
+    let lastPerf = 0;
+    let lastCardPaintPerf = 0;
 
-    const tick = (nowPerf: number) => {
+    const getOrBuildSprite = (
+      text: string,
+      fontSpec: string,
+      fillColor: string,
+      backingAlpha: number,
+      dpr: number,
+      fontEpoch: number
+    ): WordSprite => {
+      const key = `${fontEpoch}|${dpr}|${fontSpec}|${fillColor}|${backingAlpha}|${text}`;
+      const cache = spriteCacheRef.current;
+      const existing = cache.get(key);
+      if (existing) return existing;
+
+      const off = document.createElement("canvas");
+      const octx = off.getContext("2d");
+      if (!octx) {
+        return { canvas: off, cssW: 10, cssH: 10 };
+      }
+
+      octx.font = fontSpec;
+      const metrics = octx.measureText(text);
+      const padX = 10;
+      const padY = 10;
+      const fontPx = parseFloat(fontSpec) || 36;
+      const cssW = Math.ceil(Math.max(8, metrics.width) + padX * 2);
+      const cssH = Math.ceil(fontPx * 1.35 + padY * 2);
+
+      off.width = Math.max(2, Math.round(cssW * dpr));
+      off.height = Math.max(2, Math.round(cssH * dpr));
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      octx.font = fontSpec;
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+
+      const cx = cssW * 0.5;
+      const cy = cssH * 0.5;
+
+      // Crisp zero-blur dark ink backing so text stays legible on ANY desktop wallpaper
+      if (backingAlpha > 0) {
+        octx.fillStyle = `rgba(3, 6, 12, ${backingAlpha.toFixed(2)})`;
+        octx.fillText(text, cx, cy + 1.6);
+        octx.fillText(text, cx + 0.8, cy + 0.8);
+      }
+
+      octx.fillStyle = fillColor;
+      octx.fillText(text, cx, cy);
+
+      if (cache.size >= MAX_SPRITE_CACHE) {
+        cache.clear();
+      }
+      const sprite = { canvas: off, cssW, cssH };
+      cache.set(key, sprite);
+      return sprite;
+    };
+
+    const drawFrame = (nowPerf: number) => {
       if (disposed) return;
+
       const p = propsRef.current;
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        raf = requestAnimationFrame(drawFrame);
+        return;
+      }
+
+      // Throttle 5x2 card grid repaints to keep dashboard scrolling silky
+      if (p.mode === "card" && !p.reducedMotion) {
+        if (lastCardPaintPerf > 0 && nowPerf - lastCardPaintPerf < 70) {
+          raf = requestAnimationFrame(drawFrame);
+          return;
+        }
+        lastCardPaintPerf = nowPerf;
+      }
+
       const dt = lastPerf === 0 ? 16.6667 : Math.min(48, Math.max(1, nowPerf - lastPerf));
       lastPerf = nowPerf;
-      const cycleMs = Math.max(3400, p.doc.lines.length * 3400);
 
-      let renderPosMs: number;
+      const { cssW, cssH } = sizeRef.current;
+      const dpr = Math.min(window.devicePixelRatio || 1, p.mode === "card" ? 1.5 : 2);
+      const pxW = Math.max(2, Math.round(cssW * dpr));
+      const pxH = Math.max(2, Math.round(cssH * dpr));
+      if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW;
+        canvas.height = pxH;
+      }
+
+      const ctx = canvas.getContext("2d", { alpha: true });
+      if (!ctx) {
+        if (!p.reducedMotion) raf = requestAnimationFrame(drawFrame);
+        return;
+      }
+
+      // 1. Synchronized monotonic playback clock
+      let renderPosMs = p.positionMs;
       if (p.autoPlayDemo) {
+        const cycleMs = Math.max(3400, p.doc.lines.length * 3400);
         renderPosMs = p.reducedMotion
-          ? 1600
+          ? 1450
           : (nowPerf - SHARED_GLYPH_ORIGIN_PERF) % cycleMs;
       } else {
         const targetPosMs = p.clockAnchorRef?.current
@@ -408,217 +303,416 @@ export const VisualCascadeStage: React.FC<VisualCascadeStageProps> = ({
         );
       }
 
-      const ambientTime = p.autoPlayDemo
-        ? nowPerf - SHARED_GLYPH_ORIGIN_PERF
-        : renderPosMs;
-      currentTimeRef.current = renderPosMs;
+      const frame = computeActiveFrame(p.doc, renderPosMs);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
 
-      if (stageRef.current) {
-        const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
-        const pulse =
-          activeAudio.active && !p.reducedMotion
-            ? 1 + activeAudio.beatPulse * 0.055
-            : 1;
-        stageRef.current.style.transform = computeGlyphAmbientTransform(
-          ambientTime,
-          pulse,
-          p.reducedMotion,
-          p.mode
+      if (frame.isIntro || frame.isInstrumentalGap || frame.words.length === 0) {
+        if (camRef.current.ariaLineKey !== "" && containerRef.current) {
+          containerRef.current.setAttribute("aria-label", "");
+          camRef.current.ariaLineKey = "";
+        }
+        if (!p.reducedMotion) {
+          raf = requestAnimationFrame(drawFrame);
+        }
+        return;
+      }
+
+      const lineKey = `${p.doc.trackKey}::${frame.line?.id ?? `line-${frame.lineIndex}`}`;
+      if (camRef.current.ariaLineKey !== lineKey && containerRef.current) {
+        containerRef.current.setAttribute("aria-label", frame.line?.text ?? "");
+        camRef.current.ariaLineKey = lineKey;
+      }
+
+      // 2. Resolve theme colors & typography scale
+      const textColor = p.preferences.matchAlbumCover
+        ? "#ffffff"
+        : p.preferences.lyricTextColor || "#ffffff";
+      const accentColor = p.preferences.matchAlbumCover
+        ? p.mode === "hero" || p.mode === "card"
+          ? "#38bdf8"
+          : p.palette.accent || "#38bdf8"
+        : p.preferences.lyricHighlightColor || p.palette.accent || "#38bdf8";
+      const chromaSecondary = "#fb7185";
+
+      const userFont =
+        p.preferences.lyricFont && p.preferences.lyricFont !== "Segoe UI Variable"
+          ? resolveFontFamily(p.preferences.lyricFont)
+          : DEFAULT_GROTESK_STACK;
+
+      const sizeScale =
+        p.mode === "card"
+          ? 1
+          : Math.min(1.22, (p.preferences.lyricSizePercent || 100) / 100);
+      const baseFontPx =
+        p.mode === "card"
+          ? Math.max(17, Math.min(25, Math.round(cssH * 0.22)))
+          : Math.round(
+              Math.max(30, Math.min(54, cssW * 0.056)) * sizeScale
+            );
+
+      const fontEpoch = fontEpochRef.current;
+      const planSig = `${lineKey}|${baseFontPx}|${userFont}|${fontEpoch}|${p.mode}`;
+
+      let plan = planCacheRef.current.plan;
+      if (planCacheRef.current.sig !== planSig || !plan) {
+        plan = buildGlyphRibbonPlan(
+          lineKey,
+          frame.words,
+          baseFontPx,
+          (upperText, isEmph) => {
+            ctx.font = `${isEmph ? 800 : 700} ${baseFontPx}px ${userFont}`;
+            return ctx.measureText(upperText).width;
+          }
         );
+        planCacheRef.current = { sig: planSig, plan };
       }
 
-      // Exponential critically-damped glide of the Swiss focus plate (GPU transform only!)
-      if (plateRef.current && plateTargetRef.current.ready && !p.reducedMotion) {
-        const tgt = plateTargetRef.current;
-        const cur = plateCurrentRef.current;
-        const alpha = 1 - Math.exp(-dt / 38);
-        cur.x += (tgt.x - cur.x) * alpha;
-        cur.y += (tgt.y - cur.y) * alpha;
-        cur.w += (tgt.w - cur.w) * alpha;
-        cur.h += (tgt.h - cur.h) * alpha;
-        cur.ready = true;
-        plateRef.current.style.transform = `translate3d(${cur.x.toFixed(2)}px, ${cur.y.toFixed(
-          2
-        )}px, 0) scale(${(cur.w / 100).toFixed(4)}, ${(cur.h / 100).toFixed(4)})`;
-        plateRef.current.style.opacity = "1";
+      if (plan.words.length === 0) {
+        if (!p.reducedMotion) {
+          raf = requestAnimationFrame(drawFrame);
+        }
+        return;
       }
 
-      // GPU underline progress sweep on active word
-      for (const row of choreoRef.current.rows) {
-        for (const w of row.words) {
-          const el = wordRefs.current.get(w.index);
-          if (!el) continue;
-          const dyn = computeGlyphWordDynamics(w, renderPosMs, p.reducedMotion);
-          el.style.setProperty("--word-lift", dyn.lift.toFixed(3));
-          el.style.setProperty("--underline-scale", dyn.underlineScale.toFixed(3));
+      // 3. Evaluate horizontal ribbon camera + active word
+      const camTarget = evaluateGlyphRibbonCamera(plan, renderPosMs);
+      const cam = camRef.current;
+
+      if (cam.lineKey !== lineKey) {
+        cam.lineKey = lineKey;
+        // Start slightly behind word 0 so the first word sweeps briskly into the crosshairs
+        cam.x = p.reducedMotion || p.mode === "card"
+          ? camTarget.targetX
+          : camTarget.targetX - 36;
+        cam.bracketW = (plan.words[camTarget.activeIndex]?.widthPx ?? 90) + 26;
+      } else if (p.reducedMotion || p.mode === "card") {
+        cam.x = camTarget.targetX;
+      } else {
+        const camAlpha = 1 - Math.exp(-dt / 54);
+        cam.x += (camTarget.targetX - cam.x) * camAlpha;
+      }
+
+      const activeWord = plan.words[camTarget.activeIndex];
+      const targetBracketW =
+        (activeWord?.widthPx ?? 80) * 1.08 + (p.mode === "card" ? 10 : 18);
+      if (p.reducedMotion || p.mode === "card") {
+        cam.bracketW = targetBracketW;
+      } else {
+        const brAlpha = 1 - Math.exp(-dt / 42);
+        cam.bracketW += (targetBracketW - cam.bracketW) * brAlpha;
+      }
+
+      const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
+      const beatPulse =
+        activeAudio.active && !p.reducedMotion ? activeAudio.beatPulse : 0;
+
+      const centerX = cssW * 0.5;
+      const centerY = p.mode === "card" ? cssH * 0.54 : cssH * 0.5;
+
+      // 4. Architectural Horizon Rail, Playhead Tick & Context Whispers (Hero / Overlay only)
+      if (p.mode !== "card") {
+        const railY = Math.round(centerY - baseFontPx * 1.05);
+        const railHalfW = Math.min(cssW * 0.4, 340);
+
+        // Faint horizon rule
+        ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.fillRect(centerX - railHalfW, railY, railHalfW * 2, 1);
+
+        // Progress segment on horizon rule
+        ctx.fillStyle = accentColor;
+        ctx.globalAlpha = 0.72;
+        ctx.fillRect(
+          centerX - railHalfW,
+          railY,
+          Math.max(6, railHalfW * 2 * camTarget.lineProgress),
+          1.5
+        );
+        ctx.globalAlpha = 1;
+
+        // Vertical center playhead tick
+        ctx.fillStyle = accentColor;
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(Math.round(centerX) - 0.5, railY - 5, 1.5, 10);
+        ctx.globalAlpha = 1;
+
+        // Tabular monospace index badge (left edge of rail)
+        const counterText = `${String(camTarget.activeIndex + 1).padStart(2, "0")}/${String(
+          plan.words.length
+        ).padStart(2, "0")}`;
+        ctx.font = `600 ${Math.max(10, Math.round(baseFontPx * 0.24))}px ${MONO_STACK}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
+        ctx.fillText(counterText, centerX - railHalfW, railY - 6);
+
+        // Previous line whisper (right-aligned above rail, cached per line)
+        const prevLine = frame.prevLines[frame.prevLines.length - 1];
+        if (prevLine?.text) {
+          const whisperFontPx = Math.max(10, Math.round(baseFontPx * 0.25));
+          ctx.font = `600 ${whisperFontPx}px ${userFont}`;
+          ctx.textAlign = "right";
+          ctx.fillStyle = "rgba(255, 255, 255, 0.44)";
+          const wCacheKey = `${lineKey}|${whisperFontPx}|${Math.round(railHalfW)}|${userFont}`;
+          if (cam.whisperCacheKey !== wCacheKey) {
+            const maxWhisperW = railHalfW * 1.45;
+            let whisper = prevLine.text.toUpperCase();
+            if (ctx.measureText(whisper).width > maxWhisperW) {
+              while (
+                whisper.length > 4 &&
+                ctx.measureText(`${whisper}…`).width > maxWhisperW
+              ) {
+                whisper = whisper.slice(0, -1);
+              }
+              whisper = `${whisper}…`;
+            }
+            cam.whisperCacheKey = wCacheKey;
+            cam.whisperText = whisper;
+          }
+          ctx.fillText(cam.whisperText, centerX + railHalfW, railY - 6);
         }
       }
 
-      const next = extractGlyphSnapshot(p.doc, renderPosMs);
-      const cur = snapRef.current;
-      if (
-        next.lineKey !== cur.lineKey ||
-        next.activeWordIndex !== cur.activeWordIndex ||
-        next.hidden !== cur.hidden
-      ) {
-        snapRef.current = next;
-        setSnap(next);
+      // 5. Render Horizontal Kinetic Ribbon Words (using cached HiDPI offscreen sprites!)
+      for (let i = 0; i < plan.words.length; i++) {
+        const w = plan.words[i];
+        const screenX = centerX + (w.worldX - cam.x);
+
+        // Cull off-screen words cleanly
+        if (screenX + w.widthPx < -40 || screenX - w.widthPx > cssW + 40) {
+          continue;
+        }
+
+        const isActiveWord = i === camTarget.activeIndex;
+        const vis = evaluateGlyphWordSlice(
+          w,
+          isActiveWord,
+          renderPosMs,
+          beatPulse,
+          p.reducedMotion
+        );
+
+        if (vis.opacity <= 0.02) continue;
+
+        // Soft edge fade near left/right viewport margins
+        const edgeDist = Math.abs(screenX - centerX);
+        const edgeFadeStart = cssW * 0.34;
+        const edgeFadeSpan = Math.max(40, cssW * 0.14);
+        const edgeFactor =
+          edgeDist > edgeFadeStart
+            ? Math.max(0.08, 1 - (edgeDist - edgeFadeStart) / edgeFadeSpan)
+            : 1;
+
+        const finalAlpha = vis.opacity * edgeFactor;
+        const fontSpec = `${w.isEmphasis ? 800 : 700} ${baseFontPx}px ${userFont}`;
+        const sprite = getOrBuildSprite(
+          w.upperText,
+          fontSpec,
+          textColor,
+          0.78,
+          dpr,
+          fontEpoch
+        );
+
+        ctx.save();
+        ctx.translate(screenX, centerY);
+        const sx = vis.scale * vis.scaleX;
+        const sy = vis.scale * vis.scaleY;
+        // Apply elastic stretch + kinetic velocity shear
+        ctx.transform(sx, 0, vis.skewX * sy, sy, 0, 0);
+
+        const halfW = sprite.cssW * 0.5;
+        const halfH = sprite.cssH * 0.5;
+
+        // Chromatic Prism Echoes on active word onset (~180ms)
+        if (isActiveWord && vis.chromaSplitPx > 0.4 && p.mode !== "card") {
+          const chromaAlpha = Math.min(0.5, (vis.chromaSplitPx / 12) * 0.48) * finalAlpha;
+          const sprCyan = getOrBuildSprite(
+            w.upperText,
+            fontSpec,
+            accentColor,
+            0,
+            dpr,
+            fontEpoch
+          );
+          const sprCoral = getOrBuildSprite(
+            w.upperText,
+            fontSpec,
+            chromaSecondary,
+            0,
+            dpr,
+            fontEpoch
+          );
+          ctx.globalAlpha = chromaAlpha;
+          ctx.drawImage(
+            sprCyan.canvas,
+            -halfW - vis.chromaSplitPx,
+            -halfH,
+            sprCyan.cssW,
+            sprCyan.cssH
+          );
+          ctx.drawImage(
+            sprCoral.canvas,
+            -halfW + vis.chromaSplitPx,
+            -halfH,
+            sprCoral.cssW,
+            sprCoral.cssH
+          );
+        }
+
+        ctx.globalAlpha = finalAlpha;
+
+        // 6-Strip Horizontal Kinetic Shutter / Audio Ripple
+        const useSlices =
+          isActiveWord &&
+          !p.reducedMotion &&
+          (vis.sliceSplitPx > 0.35 || vis.ripplePx > 0.15);
+
+        if (useSlices) {
+          const srcH = sprite.canvas.height / SLICES_COUNT;
+          const dstH = sprite.cssH / SLICES_COUNT;
+          for (let s = 0; s < SLICES_COUNT; s++) {
+            const dir = s % 2 === 0 ? -1 : 1;
+            const shutterOffset = dir * vis.sliceSplitPx;
+            const rippleOffset =
+              vis.ripplePx > 0.15
+                ? Math.sin(nowPerf / 68 + s * 1.15) * vis.ripplePx
+                : 0;
+            ctx.drawImage(
+              sprite.canvas,
+              0,
+              s * srcH,
+              sprite.canvas.width,
+              srcH,
+              -halfW + shutterOffset + rippleOffset,
+              -halfH + s * dstH,
+              sprite.cssW,
+              dstH + 0.35
+            );
+          }
+        } else {
+          ctx.drawImage(sprite.canvas, -halfW, -halfH, sprite.cssW, sprite.cssH);
+        }
+
+        ctx.restore();
+      }
+
+      // 6. Bauhaus Focal Crosshair Brackets hugging the centered active word
+      const brHalfW = cam.bracketW * 0.5;
+      const brHalfH = baseFontPx * (p.mode === "card" ? 0.62 : 0.68);
+      const tickLen = p.mode === "card" ? 6 : 11;
+      const strokeW = p.mode === "card" ? 1.6 : 2;
+
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = strokeW;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      // Left bracket [
+      ctx.moveTo(centerX - brHalfW + tickLen, centerY - brHalfH);
+      ctx.lineTo(centerX - brHalfW, centerY - brHalfH);
+      ctx.lineTo(centerX - brHalfW, centerY + brHalfH);
+      ctx.lineTo(centerX - brHalfW + tickLen, centerY + brHalfH);
+      // Right bracket ]
+      ctx.moveTo(centerX + brHalfW - tickLen, centerY - brHalfH);
+      ctx.lineTo(centerX + brHalfW, centerY - brHalfH);
+      ctx.lineTo(centerX + brHalfW, centerY + brHalfH);
+      ctx.lineTo(centerX + brHalfW - tickLen, centerY + brHalfH);
+      ctx.stroke();
+
+      // Subtle center baseline accent bar under the active word
+      const barW = Math.max(18, cam.bracketW * 0.36);
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(
+        centerX - barW * 0.5,
+        centerY + brHalfH - strokeW * 0.5,
+        barW,
+        strokeW
+      );
+      ctx.globalAlpha = 1;
+
+      // 7. Continuous Background Kinetic Marquee Ticker (Hero / Overlay only)
+      if (p.mode !== "card") {
+        const nextLine = frame.nextLines[0];
+        const tickerSource = (nextLine?.text || frame.line?.text || "").toUpperCase();
+        if (tickerSource) {
+          const tickerY = Math.round(centerY + baseFontPx * 1.18);
+          const tickerFontPx = Math.max(10, Math.round(baseFontPx * 0.24));
+          ctx.font = `600 ${tickerFontPx}px ${MONO_STACK}`;
+          const tCacheKey = `${lineKey}|${tickerFontPx}|${tickerSource}`;
+          if (cam.tickerCacheKey !== tCacheKey) {
+            const formatted = `${tickerSource}   ·   `;
+            cam.tickerCacheKey = tCacheKey;
+            cam.tickerText = formatted;
+            cam.tickerLoopW = Math.max(120, ctx.measureText(formatted).width);
+          }
+          const tickerText = cam.tickerText;
+          const loopW = cam.tickerLoopW;
+          const tickerTime = p.autoPlayDemo
+            ? nowPerf - SHARED_GLYPH_ORIGIN_PERF
+            : renderPosMs;
+          const offset = computeGlyphTickerOffset(
+            tickerTime,
+            loopW,
+            38,
+            p.reducedMotion
+          );
+
+          ctx.save();
+          ctx.beginPath();
+          const clipHalfW = Math.min(cssW * 0.4, 340);
+          ctx.rect(centerX - clipHalfW, tickerY - tickerFontPx, clipHalfW * 2, tickerFontPx * 2);
+          ctx.clip();
+
+          ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          const startX = centerX - clipHalfW + offset;
+          const repeats = Math.ceil((clipHalfW * 2) / loopW) + 2;
+          for (let r = 0; r < repeats; r++) {
+            ctx.fillText(tickerText, startX + r * loopW, tickerY);
+          }
+          ctx.restore();
+        }
       }
 
       if (!p.reducedMotion) {
-        raf = requestAnimationFrame(tick);
+        raf = requestAnimationFrame(drawFrame);
       }
     };
 
-    raf = requestAnimationFrame(tick);
+    paintOnceRef.current = () => drawFrame(performance.now());
+    raf = requestAnimationFrame(drawFrame);
     return () => {
       disposed = true;
+      paintOnceRef.current = null;
       cancelAnimationFrame(raf);
     };
   }, [mode, reducedMotion]);
 
-  const roleScaleFor = (role: "hero" | "counter" | "micro"): number => {
-    if (role === "hero") return 2.92 * effScale;
-    if (role === "micro") return mode === "card" ? 0.66 : 0.96 * effScale;
-    return 1.98 * effScale;
-  };
-
-  const renderPhraseRows = (
-    data: GlyphChoreography,
-    keyPrefix: string,
-    staticChars: boolean,
-    bindRefs: boolean
-  ) => {
-    const samplePos = mode === "card" ? positionMs : currentTimeRef.current;
-
-    return (
-      <div
-        className="glyph-rows-wrap"
-        style={{ "--glyph-scale": effScale } as React.CSSProperties}
-      >
-        {data.rows.map((row) => (
-          <div
-            key={`${keyPrefix}-r-${row.rowIndex}`}
-            className="glyph-phrase-row"
-            style={{
-              transform: `translate3d(${row.offsetPercent}%, 0, 0)`,
-            }}
-          >
-            {row.words.map((w) => {
-              const stateClass = w.active
-                ? "is-active"
-                : w.passed
-                  ? "is-passed"
-                  : "is-upcoming";
-              const dyn = computeGlyphWordDynamics(w, samplePos, reducedMotion);
-              const fontSizeRem = roleScaleFor(w.role);
-              const wordFamily =
-                w.role === "hero" ? displaySerifFamily : baseFontFamily;
-
-              return (
-                <span
-                  key={`${keyPrefix}-w-${w.index}`}
-                  ref={
-                    bindRefs
-                      ? (el) => {
-                          if (el) wordRefs.current.set(w.index, el);
-                          else wordRefs.current.delete(w.index);
-                        }
-                      : undefined
-                  }
-                  className={`glyph-word ${stateClass} role-${w.role}`}
-                  style={
-                    {
-                      fontSize: `${fontSizeRem}rem`,
-                      fontFamily: wordFamily,
-                      color: w.active && bindRefs ? colors.accentInk : colors.text,
-                      "--word-lift": dyn.lift.toFixed(3),
-                      "--underline-scale": dyn.underlineScale.toFixed(3),
-                    } as React.CSSProperties
-                  }
-                >
-                  <span className="glyph-word-mask">
-                    {w.chars.map((cf) => (
-                      <span
-                        key={cf.globalCharIndex}
-                        className={`glyph-char ${staticChars ? "is-static" : ""}`}
-                        style={
-                          staticChars
-                            ? undefined
-                            : ({ animationDelay: `${cf.delayMs}ms` } as React.CSSProperties)
-                        }
-                      >
-                        {cf.char}
-                      </span>
-                    ))}
-                  </span>
-
-                  <span
-                    className="glyph-underline-sweep"
-                    style={{ backgroundColor: colors.accentInk }}
-                  />
-                </span>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  if (snap.hidden && !exitingChunk) {
-    return null;
-  }
-
-  const staticMode = reducedMotion || mode === "card";
+  // Redraw single static frame on prop changes when reducedMotion is active
+  useEffect(() => {
+    if (reducedMotion) {
+      paintOnceRef.current?.();
+    }
+  }, [
+    reducedMotion,
+    positionMs,
+    doc,
+    preferences.lyricFont,
+    preferences.lyricTextColor,
+    preferences.lyricHighlightColor,
+    preferences.matchAlbumCover,
+    preferences.lyricSizePercent,
+  ]);
 
   return (
     <div
-      aria-label={snap.lineText}
-      className={`lyric-stage glyph-stage mode-${mode} ${
-        reducedMotion ? "is-reduced-motion" : ""
-      }`}
-      style={{ fontFamily: baseFontFamily }}
+      ref={containerRef}
+      aria-label=""
+      className={`lyric-stage glyph-stage mode-${mode}`}
     >
-      <div ref={stageRef} className="glyph-ambient-body" aria-hidden="true">
-        {mode !== "card" && choreo.prevHintText && (
-          <div
-            className="glyph-context-whisper is-prev"
-            style={{ fontSize: `${0.76 * effScale}rem` }}
-          >
-            {choreo.prevHintText}
-          </div>
-        )}
-
-        <div ref={slotRef} className="glyph-center-slot">
-          {/* GPU-gliding Swiss Focus Highlighter Plate */}
-          <div
-            ref={plateRef}
-            className="glyph-focus-plate"
-            style={{ backgroundColor: colors.accentBg }}
-          />
-
-          {exitingChunk && (
-            <div key={exitingChunk.key} className="glyph-layer is-exiting">
-              {renderPhraseRows(exitingChunk.choreo, exitingChunk.key, true, false)}
-            </div>
-          )}
-          {!snap.hidden && (
-            <div key={chunkSignature} className="glyph-layer is-current">
-              {renderPhraseRows(choreo, chunkSignature, staticMode, true)}
-            </div>
-          )}
-        </div>
-
-        {mode !== "card" && choreo.nextHintText && (
-          <div
-            className="glyph-context-whisper is-next"
-            style={{ fontSize: `${0.74 * effScale}rem` }}
-          >
-            {choreo.nextHintText}
-          </div>
-        )}
-      </div>
+      <canvas ref={canvasRef} className="glyph-canvas" aria-hidden="true" />
     </div>
   );
 };
