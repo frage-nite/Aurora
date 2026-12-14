@@ -14,7 +14,6 @@ import {
   chunkPhraseWords,
   computeActiveFrame,
   computeWordPacedCharCount,
-  evalSpringBounce,
   formatCodePhrase,
 } from "../utils/wordSync";
 import {
@@ -29,6 +28,7 @@ import {
 import { FisheyeDrumStage } from "./FisheyeDrumStage";
 import { ShipWallStage } from "./ShipWallStage";
 import { VisualCascadeStage } from "./VisualCascadeStage";
+import { VerciVisualStage } from "./VerciVisualStage";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
 import { SmoothLegacyStage } from "./SmoothLegacyStage";
 import { ConstellationStage } from "./ConstellationStage";
@@ -92,11 +92,6 @@ function renderSyntaxTokens(typed: string, accentFirst = false): React.ReactNode
       </span>
     );
   });
-}
-
-function alternatingTilt(index: number, strength = 2.0): number {
-  const pattern = [-1, 0.85, -0.55, 1.05, -0.9, 0.65];
-  return Number((pattern[index % pattern.length] * strength).toFixed(2));
 }
 
 function renderLineWordsList(words: TimedWord[]): string {
@@ -216,6 +211,26 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
+  // 4. FISHEYE VISUAL (id: "fisheye_visual" — Replicated Verci "Visual" stacked icons & dissolving paper cutout)
+  if (styleId === "fisheye_visual") {
+    return (
+      <VerciVisualStage
+        doc={doc}
+        positionMs={positionMs}
+        preferences={preferences}
+        palette={palette}
+        audioFeatures={audioFeatures}
+        mode={mode}
+        reducedMotion={reducedMotion}
+        autoPlayDemo={autoPlayDemo}
+        isPlaying={isPlaying}
+        playbackRate={playbackRate}
+        clockAnchorRef={clockAnchorRef}
+        audioFeaturesRef={audioFeaturesRef}
+      />
+    );
+  }
+
   // 9. CONSTELLATION (VSync Canvas2D astral comet paths + telescope camera + orbital nodes)
   if (styleId === "constellation") {
     return (
@@ -262,106 +277,9 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     smoothAudio: AudioFeatures
   ): React.ReactNode => {
     const prevLine = frame.prevLines[frame.prevLines.length - 1] ?? null;
-    const nextLine = frame.nextLines[0] ?? null;
     const lineKey = frame.line?.id ?? `line-${frame.lineIndex}`;
     const pulseBoost =
       smoothAudio.active && !reducedMotion ? 1 + smoothAudio.beatPulse * 0.08 : 1;
-
-    // 4. FISHEYE VISUAL (3-slot optical spherical drum accented by live icons)
-    if (styleId === "fisheye_visual") {
-    const withIcons = true;
-    const activeIdx = Math.max(0, frame.activeWordIndex);
-    const prev1Word =
-      frame.words[activeIdx - 1] ??
-      (prevLine
-        ? { text: prevLine.text.split(/\s+/).slice(-1)[0] ?? "", index: -1, elapsedMs: 999 }
-        : null);
-    const activeWord = frame.words[activeIdx] ?? frame.words[0];
-    const next1Word =
-      frame.words[activeIdx + 1] ??
-      (nextLine ? { text: nextLine.text.split(/\s+/)[0] ?? "", index: 99, elapsedMs: 0 } : null);
-
-    const spring = evalSpringBounce(activeWord?.elapsedMs ?? 240, 220, reducedMotion);
-    const nextTilt = next1Word ? alternatingTilt(next1Word.index, 2.2) : -1.8;
-    const echoProgress = activeWord ? Math.min(1, activeWord.elapsedMs / 220) : 1;
-
-    return (
-      <div
-        aria-label={frame.line?.text ?? ""}
-        className={`lyric-stage style-fisheye mode-${mode}`}
-        style={{ fontFamily, transform: `scale(${pulseBoost})` }}
-      >
-        {prev1Word && prev1Word.text && (
-          <div
-            aria-hidden="true"
-            className="fisheye-row near-top"
-            style={{ color: "rgba(255,255,255,0.74)", fontSize: `${1.42 * sizeScale}rem` }}
-          >
-            {withIcons && <KeywordIconBadge word={prev1Word.text} size={17 * sizeScale} />}
-            <span>{prev1Word.text}</span>
-          </div>
-        )}
-        {activeWord && (
-          <div className="fisheye-focal-wrap" aria-hidden="true">
-            {!reducedMotion && echoProgress < 0.96 && (
-              <span
-                className="fisheye-echo-ghost"
-                style={{
-                  fontSize: `${2.85 * sizeScale}rem`,
-                  opacity: Math.max(0, (1 - echoProgress) * 0.36),
-                  transform: `scaleX(${1 + echoProgress * 0.42}) scaleY(${1 - echoProgress * 0.06})`,
-                }}
-              >
-                {activeWord.text}
-              </span>
-            )}
-            <div
-              key={`${lineKey}-fe-${activeWord.index}`}
-              className="fisheye-row focal"
-              style={{
-                transform: `scale(${0.86 + 0.14 * spring})`,
-              }}
-            >
-              {withIcons && (
-                <KeywordIconBadge word={activeWord.text} active size={24 * sizeScale} />
-              )}
-              <span
-                className="fisheye-focal-word"
-                style={{
-                  fontSize: `${2.85 * sizeScale}rem`,
-                  color: colors.text,
-                }}
-              >
-                {activeWord.text}
-              </span>
-            </div>
-          </div>
-        )}
-        {next1Word && next1Word.text && (
-          <div
-            key={`${lineKey}-fen-${next1Word.index}`}
-            aria-hidden="true"
-            className="fisheye-row near-bottom"
-          >
-            {withIcons && <KeywordIconBadge word={next1Word.text} size={16 * sizeScale} />}
-            <span
-              className="fisheye-cutout-box bottom-strip"
-              style={
-                {
-                  fontSize: `${1.38 * sizeScale}rem`,
-                  backgroundColor: colors.highlightBg,
-                  color: colors.highlightText,
-                  "--cutout-tilt": `${nextTilt}deg`,
-                } as React.CSSProperties
-              }
-            >
-              {next1Word.text}
-            </span>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   const renderCodestyleStage = (withIcons: boolean, extraClass = "") => {
     const chunk = chunkPhraseWords(frame.words, frame.activeWordIndex, 4, 26);

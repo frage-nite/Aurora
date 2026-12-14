@@ -65,15 +65,6 @@ function computeLegacyCommitKey(
     return `code::${lineKey}::c-${chunk.chunkIndex}::${charCount}::b-${beatBucket}`;
   }
 
-  if (styleId === "fisheye_visual") {
-    const activeIdx = Math.max(0, frame.activeWordIndex);
-    const activeElapsed = frame.words[activeIdx]?.elapsedMs ?? 999;
-    const animTick = !reducedMotion && (activeElapsed < 260 || beatPulse > 0.002)
-      ? Math.round(posMs)
-      : -1;
-    return `fev::${lineKey}::w-${activeIdx}::${animTick}`;
-  }
-
   if (styleId === "branches") {
     const chunk = chunkPhraseWords(frame.words, frame.activeWordIndex, 7, 46);
     const lastActiveInChunk = chunk.words.reduce(
@@ -90,7 +81,7 @@ function computeLegacyCommitKey(
 
 /**
  * Unified native-VSync clock & monotonic PLL driver for styles rendered directly in JSX/Canvas2D
- * (`fisheye_visual`, `codestyle`, `codestyle_visual`, `branches`, `web`, `constellation`, `native`).
+ * (`codestyle`, `codestyle_visual`, `branches`, `web`, `constellation`, `native`).
  * Eliminates checkpoint freezes/teleports and gates React commits strictly to visible state changes.
  */
 export const SmoothLegacyStage: React.FC<SmoothLegacyStageProps> = ({

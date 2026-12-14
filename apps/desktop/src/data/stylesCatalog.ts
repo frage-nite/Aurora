@@ -69,16 +69,16 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     id: "fisheye_visual",
     category: "Kinetic type",
     name: "Fisheye Visual",
-    description: "Wide-angle lens curve accented by crisp live icons.",
+    description: "A centered stack, with an icon for every word that has one.",
     heroGradient:
-      "radial-gradient(circle at 80% 56%, rgba(226, 146, 98, 0.56) 0%, transparent 48%), radial-gradient(circle at 35% 40%, rgba(112, 42, 66, 0.9) 0%, #3a1728 62%, #13080d 100%)",
+      "radial-gradient(circle at 86% 50%, rgba(224, 198, 92, 0.56) 0%, transparent 45%), radial-gradient(circle at 30% 42%, rgba(16, 118, 94, 0.92) 0%, #053e38 62%, #021210 100%)",
     cardGradient:
-      "radial-gradient(circle at 84% 72%, rgba(236, 152, 102, 0.7) 0%, transparent 50%), linear-gradient(135deg, #561d36 0%, #863c48 56%, #45212c 100%)",
-    accentHex: "#fed7aa",
+      "radial-gradient(circle at 88% 66%, rgba(226, 202, 96, 0.72) 0%, transparent 48%), linear-gradient(135deg, #043e38 0%, #0f6b56 54%, #154f40 100%)",
+    accentHex: "#d8df84",
     demoLines: [
-      "See the moon can hear our song",
-      "Lightning crowns the stormy midnight cloud",
-      "Feel the ocean fire burning bright",
+      "Gold on the water, fire in the sky",
+      "Call till the morning sun",
+      "Is it you I hear in the rain?",
     ],
   },
   {

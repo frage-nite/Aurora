@@ -1,0 +1,444 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { resolveFontFamily } from "../data/stylesCatalog";
+import {
+  AudioFeatures,
+  LyricsDocument,
+  PaletteTokens,
+  UserPreferences,
+} from "../types/aurora";
+import { KeywordIconBadge, WatermarkIconBackdrop } from "../utils/keywordIcons";
+import {
+  LiveClockAnchor,
+  PlaybackClockPll,
+  TimedWord,
+  advanceSmoothPlaybackClock,
+  computeActiveFrame,
+  resolveAnchoredTargetMs,
+} from "../utils/wordSync";
+import {
+  VerciStageMode,
+  VerciVisualLayout,
+  computeVerciStageTransform,
+  computeVerciVisualLayout,
+} from "../utils/verciVisualLayout";
+
+interface VerciVisualStageProps {
+  doc: LyricsDocument;
+  positionMs: number;
+  preferences: UserPreferences;
+  palette: PaletteTokens;
+  audioFeatures: AudioFeatures;
+  mode: VerciStageMode;
+  reducedMotion?: boolean;
+  autoPlayDemo?: boolean;
+  isPlaying?: boolean;
+  playbackRate?: number;
+  clockAnchorRef?: React.RefObject<LiveClockAnchor | null>;
+  audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
+}
+
+interface DiscreteVisualSnapshot {
+  lineIndex: number;
+  lineKey: string;
+  lineText: string;
+  words: TimedWord[];
+  activeWordIndex: number;
+  hidden: boolean;
+}
+
+interface ExitingVisualLine {
+  key: string;
+  layout: VerciVisualLayout;
+}
+
+const SHARED_VERCI_ORIGIN_PERF =
+  typeof performance !== "undefined" ? performance.now() : 0;
+
+function extractVisualSnapshot(
+  doc: LyricsDocument,
+  posMs: number
+): DiscreteVisualSnapshot {
+  const frame = computeActiveFrame(doc, posMs);
+  const hidden =
+    frame.isIntro || frame.isInstrumentalGap || frame.words.length === 0;
+  return {
+    lineIndex: frame.lineIndex,
+    lineKey: `${doc.trackKey}::${frame.line?.id ?? `line-${frame.lineIndex}`}`,
+    lineText: frame.line?.text ?? "",
+    words: frame.words,
+    activeWordIndex: Math.max(0, frame.activeWordIndex),
+    hidden,
+  };
+}
+
+/**
+ * Compositor-driven renderer for Fisheye Visual (`id: "fisheye_visual"`),
+ * replicating Verci's "Visual" stacked kinetic typography:
+ * - Centered 4-word sliding column with organic stagger & micro-tilt
+ * - Every matched keyword displays its glyph beside the word (alternating left/right)
+ * - Active arriving words stamp inside a rotated paper cutout plate that smoothly
+ *   dissolves into luminous settled text as subsequent words enter
+ * - Translucent watermark echo of the active keyword icon behind the stage
+ * - Zero per-frame React state churn (RAF PLL updates strictly on word/line boundaries)
+ */
+export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
+  doc,
+  positionMs,
+  preferences,
+  audioFeatures,
+  mode,
+  reducedMotion = false,
+  autoPlayDemo = false,
+  isPlaying = true,
+  playbackRate = 1,
+  clockAnchorRef,
+  audioFeaturesRef,
+}) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pllRef = useRef<PlaybackClockPll>({
+    smoothedPosMs: positionMs,
+    lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
+    lastTrackKey: doc.trackKey,
+  });
+
+  const propsRef = useRef({
+    doc,
+    positionMs,
+    preferences,
+    audioFeatures,
+    mode,
+    reducedMotion,
+    autoPlayDemo,
+    isPlaying,
+    playbackRate,
+    clockAnchorRef,
+    audioFeaturesRef,
+  });
+  propsRef.current = {
+    doc,
+    positionMs,
+    preferences,
+    audioFeatures,
+    mode,
+    reducedMotion,
+    autoPlayDemo,
+    isPlaying,
+    playbackRate,
+    clockAnchorRef,
+    audioFeaturesRef,
+  };
+
+  const sizeScale =
+    mode === "card" ? 0.54 : (preferences.lyricSizePercent || 100) / 100;
+  const fontFamily = resolveFontFamily(preferences.lyricFont);
+  const colors = useMemo(
+    () =>
+      preferences.matchAlbumCover
+        ? {
+            text: "#eaf2ee",
+            highlightBg: "#f5f7f6",
+            highlightText: "#090c10",
+          }
+        : {
+            text: preferences.lyricTextColor || "#eaf2ee",
+            highlightBg: preferences.lyricHighlightColor || "#f5f7f6",
+            highlightText: "#090c10",
+          },
+    [
+      preferences.matchAlbumCover,
+      preferences.lyricTextColor,
+      preferences.lyricHighlightColor,
+    ]
+  );
+
+  const initialPos = useMemo(() => {
+    if (autoPlayDemo) {
+      const cycleMs = Math.max(3400, doc.lines.length * 3400);
+      const elapsed =
+        typeof performance !== "undefined"
+          ? Math.max(0, performance.now() - SHARED_VERCI_ORIGIN_PERF)
+          : 0;
+      return reducedMotion ? 1600 : elapsed % cycleMs;
+    }
+    return positionMs;
+  }, [autoPlayDemo, doc.lines.length, reducedMotion]);
+
+  const [snap, setSnap] = useState<DiscreteVisualSnapshot>(() =>
+    extractVisualSnapshot(doc, initialPos)
+  );
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+
+  const [exitingLine, setExitingLine] = useState<ExitingVisualLine | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+
+  // Sync synchronously when card preview ticks externally or doc updates
+  useEffect(() => {
+    if (mode === "card") {
+      const next = extractVisualSnapshot(doc, positionMs);
+      const cur = snapRef.current;
+      if (
+        next.lineKey !== cur.lineKey ||
+        next.activeWordIndex !== cur.activeWordIndex ||
+        next.hidden !== cur.hidden
+      ) {
+        setSnap(next);
+      }
+    }
+  }, [doc, mode, positionMs]);
+
+  // Smooth line transition overlap in hero/overlay
+  const prevSnapRef = useRef(snap);
+  useEffect(() => {
+    const prev = prevSnapRef.current;
+    prevSnapRef.current = snap;
+
+    if (mode === "card" || reducedMotion) {
+      setExitingLine(null);
+      return;
+    }
+
+    if (prev.lineKey !== snap.lineKey && !prev.hidden && prev.words.length > 0) {
+      const sameDoc =
+        prev.lineKey.split("::")[0] === snap.lineKey.split("::")[0];
+      if (sameDoc) {
+        const snapshotLayout = computeVerciVisualLayout(
+          prev.words,
+          prev.activeWordIndex,
+          sizeScale,
+          mode
+        );
+        setExitingLine({
+          key: `${prev.lineKey}::exit::${snap.lineIndex}`,
+          layout: snapshotLayout,
+        });
+        if (exitTimerRef.current !== null) {
+          window.clearTimeout(exitTimerRef.current);
+        }
+        exitTimerRef.current = window.setTimeout(() => {
+          setExitingLine(null);
+          exitTimerRef.current = null;
+        }, 230);
+      } else {
+        setExitingLine(null);
+      }
+    }
+  }, [snap, mode, reducedMotion, sizeScale]);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Native VSync PLL & beat-pulse compositor loop (0 unnecessary React renders)
+  useEffect(() => {
+    if (mode === "card") {
+      return;
+    }
+
+    let raf = 0;
+    let disposed = false;
+
+    const tick = (nowPerf: number) => {
+      if (disposed) return;
+      const p = propsRef.current;
+      const cycleMs = Math.max(3400, p.doc.lines.length * 3400);
+
+      let renderPosMs: number;
+      if (p.autoPlayDemo) {
+        renderPosMs = p.reducedMotion
+          ? 1600
+          : (nowPerf - SHARED_VERCI_ORIGIN_PERF) % cycleMs;
+      } else {
+        const targetPosMs = p.clockAnchorRef?.current
+          ? resolveAnchoredTargetMs(p.clockAnchorRef.current, nowPerf)
+          : p.positionMs;
+        renderPosMs = advanceSmoothPlaybackClock(
+          pllRef.current,
+          p.doc.trackKey,
+          targetPosMs,
+          nowPerf,
+          p.clockAnchorRef?.current ? p.clockAnchorRef.current.isPlaying : p.isPlaying,
+          p.clockAnchorRef?.current
+            ? p.clockAnchorRef.current.playbackRate
+            : p.playbackRate,
+          p.reducedMotion
+        );
+      }
+
+      if (stageRef.current) {
+        const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
+        const pulse =
+          activeAudio.active && !p.reducedMotion
+            ? 1 + activeAudio.beatPulse * 0.05
+            : 1;
+        const driftTime = p.autoPlayDemo
+          ? nowPerf - SHARED_VERCI_ORIGIN_PERF
+          : renderPosMs;
+        stageRef.current.style.transform = computeVerciStageTransform(
+          driftTime,
+          pulse,
+          p.reducedMotion,
+          p.mode
+        );
+      }
+
+      const next = extractVisualSnapshot(p.doc, renderPosMs);
+      const cur = snapRef.current;
+      if (
+        next.lineKey !== cur.lineKey ||
+        next.activeWordIndex !== cur.activeWordIndex ||
+        next.hidden !== cur.hidden
+      ) {
+        snapRef.current = next;
+        setSnap(next);
+      }
+
+      if (!p.reducedMotion) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [mode, reducedMotion]);
+
+  const layout = useMemo(
+    () =>
+      computeVerciVisualLayout(
+        snap.words,
+        snap.activeWordIndex,
+        sizeScale,
+        mode
+      ),
+    [snap.words, snap.activeWordIndex, sizeScale, mode]
+  );
+
+  const renderRows = (
+    rows: VerciVisualLayout["rows"],
+    prefix: string,
+    staticReveal: boolean
+  ) =>
+    rows.map((row) => {
+      const iconEl = row.hasIcon ? (
+        <span className={`verci-row-icon ${row.isActive ? "is-active" : ""}`}>
+          <KeywordIconBadge
+            word={row.text}
+            active={row.isActive}
+            size={row.iconSizePx}
+            monochromeWhite
+          />
+        </span>
+      ) : null;
+
+      const showCutout = row.isActive && mode !== "card";
+
+      return (
+        <div
+          key={`${prefix}-vw-${row.index}`}
+          className={`verci-word-slot ${
+            row.isExitingRow ? "is-exiting-row" : "is-live-row"
+          }`}
+          style={{
+            opacity: row.opacity,
+            transform: `translate3d(calc(-50% + ${row.xPx}px), calc(-50% + ${row.yPx}px), 0) scale(${
+              row.isExitingRow ? 0.92 : 1
+            })`,
+          }}
+        >
+          <div className={`verci-word-enter ${staticReveal ? "is-static" : ""}`}>
+            <div
+              className="verci-row-inner"
+              style={
+                {
+                  "--verci-row-tilt": `${row.rowTiltDeg}deg`,
+                } as React.CSSProperties
+              }
+            >
+              {row.iconSide === "left" && iconEl}
+              <span
+                className={`verci-word-token ${
+                  showCutout ? "is-cutout-active" : "is-settled"
+                } ${staticReveal ? "is-static" : ""}`}
+                style={
+                  {
+                    fontSize: `${row.fontSizeRem}rem`,
+                    fontWeight: row.fontWeight,
+                    "--verci-cutout-tilt": `${row.cutoutTiltDeg}deg`,
+                  } as React.CSSProperties
+                }
+              >
+                <span
+                  className="verci-cutout-plate"
+                  style={{
+                    backgroundColor: colors.highlightBg,
+                    opacity: showCutout ? 1 : 0,
+                  }}
+                />
+                <span
+                  className="verci-word-text"
+                  style={{
+                    color: showCutout ? colors.highlightText : colors.text,
+                  }}
+                >
+                  {row.text}
+                </span>
+              </span>
+              {row.iconSide === "right" && iconEl}
+            </div>
+          </div>
+        </div>
+      );
+    });
+
+  if (snap.hidden && !exitingLine) {
+    return null;
+  }
+
+  const staticMode = reducedMotion || mode === "card";
+  const watermarkSize = Math.round(236 * sizeScale);
+
+  return (
+    <div
+      aria-label={snap.lineText}
+      className={`lyric-stage verci-visual-stage mode-${mode} ${
+        reducedMotion ? "is-reduced-motion" : ""
+      }`}
+      style={{ fontFamily }}
+    >
+      <div ref={stageRef} className="verci-visual-canvas" aria-hidden="true">
+        {mode !== "card" && layout.activeWatermarkWord && (
+          <div
+            key={`wm-${layout.activeWatermarkWord.toLowerCase()}`}
+            className={`verci-watermark-layer ${staticMode ? "is-static" : ""}`}
+          >
+            <WatermarkIconBackdrop
+              word={layout.activeWatermarkWord}
+              size={watermarkSize}
+            />
+          </div>
+        )}
+        {exitingLine && (
+          <div key={exitingLine.key} className="verci-line-layer is-exiting">
+            {renderRows(
+              exitingLine.layout.rows.filter((r) => !r.isExitingRow),
+              exitingLine.key,
+              true
+            )}
+          </div>
+        )}
+        {!snap.hidden && (
+          <div key={snap.lineKey} className="verci-line-layer is-current">
+            {renderRows(layout.rows, snap.lineKey, staticMode)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

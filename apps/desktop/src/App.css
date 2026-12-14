@@ -2974,3 +2974,208 @@ html[data-aurora-view="now-playing"] body {
     font-size: 0.92rem !important;
   }
 }
+
+/* =====================================================
+   4. FISHEYE VISUAL — Replicated Verci "Visual" Style
+   Centered sliding stack + inline icons + dissolving paper cutout + watermark echo
+   ===================================================== */
+@keyframes auroraVerciWordEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes auroraVerciCutoutPop {
+  from {
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.92);
+  }
+  to {
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1);
+  }
+}
+
+@keyframes auroraVerciLineExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.96);
+  }
+}
+
+@keyframes auroraVerciWatermarkIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.92);
+  }
+  to {
+    opacity: 0.048;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+}
+
+.verci-visual-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.verci-visual-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.verci-watermark-layer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  color: #ffffff;
+  opacity: 0.048;
+  filter: blur(0.6px);
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  z-index: 0;
+  animation: auroraVerciWatermarkIn 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  will-change: transform, opacity;
+}
+
+.verci-watermark-layer.is-static {
+  animation: none;
+}
+
+.verci-line-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.verci-line-layer.is-exiting {
+  animation: auroraVerciLineExit 220ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.verci-visual-stage.mode-hero .verci-word-slot,
+.verci-visual-stage.mode-hero .verci-watermark-layer {
+  top: calc(50% + 10px);
+}
+
+.verci-word-slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transition:
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 190ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.verci-word-enter {
+  animation: auroraVerciWordEnter 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  will-change: transform, opacity;
+}
+
+.verci-word-enter.is-static {
+  animation: none;
+}
+
+.verci-row-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.34em;
+  transform: rotate(var(--verci-row-tilt, 0deg));
+}
+
+.verci-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.verci-row-icon.is-active {
+  transform: scale(1.04);
+}
+
+.verci-word-token {
+  position: relative;
+  display: inline-block;
+  line-height: 0.92;
+  letter-spacing: -0.026em;
+  padding: 0.01em 0.11em;
+}
+
+.verci-cutout-plate {
+  position: absolute;
+  inset: -0.02em 0;
+  border-radius: 0;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+  transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.96);
+  transition:
+    opacity 130ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 130ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: opacity, transform;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.verci-word-token.is-cutout-active .verci-cutout-plate {
+  transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1);
+}
+
+.verci-word-token.is-cutout-active:not(.is-static) .verci-cutout-plate {
+  animation: auroraVerciCutoutPop 185ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.verci-word-text {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+  transition: color 70ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.verci-word-token.is-cutout-active .verci-word-text {
+  text-shadow: none;
+}
+
+.verci-visual-stage.is-reduced-motion .verci-word-slot,
+.verci-visual-stage.is-reduced-motion .verci-word-enter,
+.verci-visual-stage.is-reduced-motion .verci-cutout-plate,
+.verci-visual-stage.is-reduced-motion .verci-word-text,
+.verci-visual-stage.is-reduced-motion .verci-row-icon,
+.verci-visual-stage.is-reduced-motion .verci-line-layer,
+.verci-visual-stage.is-reduced-motion .verci-watermark-layer {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verci-word-slot,
+  .verci-cutout-plate,
+  .verci-word-text,
+  .verci-row-icon {
+    transition-duration: 0.01ms !important;
+  }
+
+  .verci-word-enter,
+  .verci-word-token.is-cutout-active .verci-cutout-plate,
+  .verci-line-layer.is-exiting,
+  .verci-watermark-layer {
+    animation: none !important;
+  }
+}

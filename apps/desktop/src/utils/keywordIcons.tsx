@@ -9,7 +9,6 @@ import {
   Orbit,
   Shield,
   Sparkles,
-  Sun,
   Wind,
   Zap,
 } from "lucide-react";
@@ -68,7 +67,7 @@ const SolidEarIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "#fbbf24" }) 
     />
     <path
       d="M10.5 10.5c0-1.9 1.4-3.2 3.1-3.2 1.6 0 2.6 1.1 2.6 2.5 0 1.4-1.3 2.1-2.1 2.9"
-      stroke="#92400e"
+      stroke={fill === "#ffffff" ? "rgba(0, 0, 0, 0.14)" : "#92400e"}
       strokeWidth="1.9"
       strokeLinecap="round"
     />
@@ -214,6 +213,46 @@ const SolidCloudRainIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "curren
   </svg>
 );
 
+const SolidSunIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="4.8" fill={fill} />
+    <path
+      d="M12 2.4v2.6M12 19v2.6M2.4 12H5M19 12h2.6M5.2 5.2l1.85 1.85M16.95 16.95l1.85 1.85M18.8 5.2l-1.85 1.85M7.05 16.95L5.2 18.8"
+      stroke={fill}
+      strokeWidth="2.3"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const SolidSunriseIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M7.2 13.5a4.8 4.8 0 0 1 9.6 0Z" fill={fill} />
+    <path
+      d="M12 4.6v2.2M6.2 7.2l1.55 1.55M17.8 7.2l-1.55 1.55M3.5 13.5h17M6.5 16.9h11M9.4 20.1h5.2"
+      stroke={fill}
+      strokeWidth="2.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const SolidSunCloudIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="9.2" cy="9.2" r="3.2" fill={fill} />
+    <path
+      d="M9.2 3.3v1.5M4.6 5.2l1.05 1.05M3.2 9.2h1.5M13.3 5.2l-1.05 1.05M5.1 12.9l-.95.95"
+      stroke={fill}
+      strokeWidth="1.9"
+      strokeLinecap="round"
+    />
+    <path
+      d="M8.6 19.2h8.6a3.6 3.6 0 0 0 .65-7.14 4.7 4.7 0 0 0-9.02-.82 3.65 3.65 0 0 0-.23 7.96Z"
+      fill={fill}
+    />
+  </svg>
+);
+
 const SolidPhoneIcon: React.FC<GlyphSvgProps> = ({ size = 20, fill = "currentColor" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
@@ -242,8 +281,10 @@ interface IconSpec {
 const KEYWORD_MAP: Array<[RegExp, IconSpec]> = [
   [/^(moon|moonlight|lunar|midnight|night|dark|shadow|shadows)$/i, { Icon: SolidMoonIcon, color: "#fde68a", filled: true }],
   [/^(star|stars|starlight|supernova|galaxy|heavens|celestial|gold|golden)$/i, { Icon: SolidStarIcon, color: "#fcd34d", filled: true }],
-  [/^(sun|sunlight|dawn|morning|day|shine|bright|light)$/i, { Icon: Sun, color: "#fbbf24", filled: true }],
-  [/^(sky|cloud|clouds|valleys|fog|mist|smoke|dream|dreaming)$/i, { Icon: SolidCloudIcon, color: "#e2e8f0", filled: true }],
+  [/^(morning|dawn|sunrise|daybreak)$/i, { Icon: SolidSunriseIcon, color: "#fde047", filled: true }],
+  [/^(sun|sunlight|day|shine|bright|light)$/i, { Icon: SolidSunIcon, color: "#fde047", filled: true }],
+  [/^(sky|heavens)$/i, { Icon: SolidSunCloudIcon, color: "#e2e8f0", filled: true }],
+  [/^(cloud|clouds|valleys|fog|mist|smoke|dream|dreaming)$/i, { Icon: SolidCloudIcon, color: "#e2e8f0", filled: true }],
   [/^(orbit|planet|world|earth|universe|cosmos|space)$/i, { Icon: Orbit, color: "#7dd3fc" }],
   [/^(fire|fires|flame|flames|burn|burning|heat|ember|alight)$/i, { Icon: SolidFlameIcon, color: "#fb923c", filled: true }],
   [/^(rain|raining|rainy|storm)$/i, { Icon: SolidCloudRainIcon, color: "#bae6fd", filled: true }],
@@ -288,6 +329,10 @@ export function matchKeywordIcon(word: string): IconSpec | null {
   return null;
 }
 
+const ICON_STYLE_PRESERVE = {
+  filter: "none",
+};
+
 export function WatermarkIconBackdrop({
   word,
   size = 185,
@@ -300,7 +345,11 @@ export function WatermarkIconBackdrop({
     return null;
   }
   const { Icon } = spec;
-  return <Icon size={size} strokeWidth={1.35} fill="#ffffff" />;
+  return (
+    <span style={{ ...ICON_STYLE_PRESERVE, color: "#ffffff", display: "inline-flex" }}>
+      <Icon size={size} strokeWidth={1.35} fill="#ffffff" />
+    </span>
+  );
 }
 
 export function KeywordIconBadge({
