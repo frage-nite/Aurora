@@ -1,6 +1,18 @@
 # Aurora
 
-Cross-platform desktop music companion with synchronized kinetic lyrics, 10 typography & motion scenes, floating Now Playing card, and reactive 4-edge screen-border lighting.
+Windows desktop music companion with synchronized kinetic lyrics, 10 typography & motion scenes, floating Now Playing card, and reactive 4-edge screen-border lighting.
+
+> **Platform support:** Aurora currently supports **Windows only** (Windows 10 and Windows 11 using GSMTC media sessions, WASAPI audio loopback, and DWM click-through overlays).
+
+## Screenshots
+
+| Floral Motion Scene | Glyph Kinetic Typography |
+| :---: | :---: |
+| ![Aurora Floral Motion Scene](docs/screenshots/hero-floral.png) | ![Aurora Glyph Kinetic Typography](docs/screenshots/hero-glyph.png) |
+
+| Screen-Border Lighting & WASAPI Sync | Aesthetics & Sync Controls |
+| :---: | :---: |
+| ![Aurora Screen-Border Lighting and WASAPI Sync](docs/screenshots/border-wasapi-controls.png) | ![Aurora Aesthetics and Sync Controls](docs/screenshots/aesthetics-sync-controls.png) |
 
 ## Features
 - **Live System Media Detection**: Automatically detects playback across YouTube Music, Chrome, Edge, Firefox, Brave, Spotify, Apple Music, VLC, and `mpv` via Windows GSMTC.

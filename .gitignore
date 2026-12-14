@@ -3,7 +3,7 @@ target/
 dist/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/
-screenshots/
+/screenshots/
 aurora_test/
 text_style/
 UI/
