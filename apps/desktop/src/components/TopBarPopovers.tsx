@@ -259,9 +259,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
         <div className="topbar-right">
           <button
             type="button"
-            className={`topbar-capsule-btn source-capsule ${
-              activePopover === "players" ? "is-open" : ""
-            }`}
+            className={`topbar-capsule-btn source-capsule ${activePopover === "players" ? "is-open" : ""
+              }`}
             onClick={() => togglePopover("players")}
             title={
               selectedSession
@@ -272,9 +271,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             <span className="capsule-icon-badge">
               <Music size={15} strokeWidth={1.9} />
               <span
-                className={`badge-dot ${
-                  selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
-                }`}
+                className={`badge-dot ${selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
+                  }`}
               />
             </span>
             <span className="capsule-label">
@@ -317,7 +315,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             title="Minimize"
             aria-label="Minimize window"
           >
-            <Minus size={14} strokeWidth={1.7} />
+            <Minus size={13} strokeWidth={1.35} />
           </button>
           <button
             type="button"
@@ -326,7 +324,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             title="Maximize"
             aria-label="Maximize or restore window"
           >
-            <Square size={11} strokeWidth={1.7} />
+            <Square size={10} strokeWidth={1.35} />
           </button>
           <button
             type="button"
@@ -335,7 +333,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             title="Close"
             aria-label="Close window"
           >
-            <X size={14} strokeWidth={1.7} />
+            <X size={13} strokeWidth={1.35} />
           </button>
         </div>
       </div>
@@ -891,9 +889,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                   <div className="dual-swatches">
                     <button
                       type="button"
-                      className={`swatch-btn ${
-                        activeColorSlot === 1 ? "is-selected" : ""
-                      }`}
+                      className={`swatch-btn ${activeColorSlot === 1 ? "is-selected" : ""
+                        }`}
                       onClick={() => setActiveColorSlot(1)}
                     >
                       <span
@@ -905,9 +902,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                     {prefs.borderTwoColors && (
                       <button
                         type="button"
-                        className={`swatch-btn ${
-                          activeColorSlot === 2 ? "is-selected" : ""
-                        }`}
+                        className={`swatch-btn ${activeColorSlot === 2 ? "is-selected" : ""
+                          }`}
                         onClick={() => setActiveColorSlot(2)}
                       >
                         <span

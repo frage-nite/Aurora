@@ -57,39 +57,32 @@ html[data-aurora-view="now-playing"] body {
   --glass-border: rgba(255, 255, 255, 0.36);
 }
 
-/* Sleek minimalist scrollbar matching dark studio shell */
+/* Hide scrollbars cleanly across studio scroll view & popovers while keeping wheel/trackpad scroll */
+.studio-scroll-content,
+.studio-popover {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
 .studio-scroll-content::-webkit-scrollbar,
 .studio-popover::-webkit-scrollbar {
-  width: 6px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
-.studio-scroll-content::-webkit-scrollbar-track,
-.studio-popover::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.studio-scroll-content::-webkit-scrollbar-thumb,
-.studio-popover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-}
-
-.studio-scroll-content::-webkit-scrollbar-thumb:hover,
-.studio-popover::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
-}
-
-/* Top Bar floating seamlessly over Hero Stage */
+/* Top Bar floating seamlessly over Hero Stage — 1fr auto 1fr guarantees true 50% center alignment */
 .studio-topbar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   height: 66px;
-  padding: 12px 14px 0 26px;
-  display: flex;
+  padding: 12px 16px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
+  column-gap: 12px;
   z-index: 40;
   pointer-events: auto;
 }
@@ -104,22 +97,27 @@ html[data-aurora-view="now-playing"] body {
 .topbar-left {
   display: flex;
   align-items: center;
+  justify-self: start;
   gap: 10px;
-  min-width: 180px;
+  min-width: 0;
+}
+
+.topbar-center-pills {
+  justify-self: center;
 }
 
 .topbar-right-group {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-width: 180px;
-  justify-content: flex-end;
+  justify-self: end;
+  gap: 10px;
+  min-width: 0;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .topbar-win-controls {
@@ -154,6 +152,7 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .brand-wordmark {
+  margin-left: 12px;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -165,12 +164,13 @@ html[data-aurora-view="now-playing"] body {
   display: flex;
   align-items: center;
   gap: 2px;
+  height: 41px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(28, 30, 35, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(22px);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  background: rgba(24, 26, 31, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
 }
 
 .glass-pill-btn {
@@ -216,15 +216,15 @@ html[data-aurora-view="now-playing"] body {
 .topbar-utility-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   height: 41px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 999px;
-  background: rgba(28, 30, 35, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(22px);
+  background: rgba(24, 26, 31, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(24px);
   color: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
 }
 
 .topbar-capsule-btn {
@@ -279,7 +279,7 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .capsule-label {
-  max-width: 110px;
+  max-width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -989,7 +989,7 @@ html[data-aurora-view="now-playing"] body {
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
 }
 
 .advisory-banner {
@@ -1252,7 +1252,7 @@ html[data-aurora-view="now-playing"] body {
 
 /* All Styles 4-Column Gallery Grid (Verci matched) */
 .all-styles-section {
-  padding: 8px 44px 44px;
+  padding: 4px 44px 48px;
   display: flex;
   flex-direction: column;
   gap: 18px;
