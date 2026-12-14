@@ -299,8 +299,6 @@ pub fn classify_player_family(app_id: &str, app_name: &str) -> String {
         || combined.contains("vivaldi") || combined.contains("chromium") || combined.contains("arc")
     {
         "Browser".to_string()
-    } else if combined.contains("ryotunes") {
-        "ryotunes".to_string()
     } else if combined.contains("vlc") {
         "VLC".to_string()
     } else if combined.contains("mpv") {
@@ -507,12 +505,12 @@ mod tests {
     }
 
     #[test]
-    fn classifies_browsers_spotify_apple_music_and_ryotunes() {
+    fn classifies_browsers_spotify_apple_music_and_vlc() {
         assert_eq!(classify_player_family("Spotify.exe", "Spotify"), "Spotify");
         assert_eq!(classify_player_family("AppleInc.AppleMusicWin", "Apple Music"), "Apple Music");
         assert_eq!(classify_player_family("chrome.exe", "Google Chrome"), "Browser");
         assert_eq!(classify_player_family("msedge.exe", "Microsoft Edge"), "Browser");
-        assert_eq!(classify_player_family("org.mpris.MediaPlayer2.ryotunes", "ryotunes"), "ryotunes");
+        assert_eq!(classify_player_family("vlc.exe", "VLC media player"), "VLC");
     }
 
     #[test]

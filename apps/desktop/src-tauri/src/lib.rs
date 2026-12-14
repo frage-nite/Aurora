@@ -274,26 +274,12 @@ fn detect_monitors(app: &AppHandle) -> Vec<MonitorDescriptor> {
 }
 
 fn collect_compositor_status() -> CompositorStatus {
-    #[cfg(target_os = "linux")]
-    {
-        let info = aurora_platform_linux::detect_linux_compositor();
-        CompositorStatus {
-            platform: "linux".to_string(),
-            session_type: info.session_type,
-            compositor: info.compositor,
-            supports_global_overlay: info.supports_global_overlay,
-            advisory_note: info.advisory_note,
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        CompositorStatus {
-            platform: "windows".to_string(),
-            session_type: "desktop".to_string(),
-            compositor: "dwm".to_string(),
-            supports_global_overlay: true,
-            advisory_note: None,
-        }
+    CompositorStatus {
+        platform: "windows".to_string(),
+        session_type: "desktop".to_string(),
+        compositor: "dwm".to_string(),
+        supports_global_overlay: true,
+        advisory_note: None,
     }
 }
 
@@ -309,19 +295,7 @@ fn collect_audio_sources() -> Vec<AudioSourceDescriptor> {
             })
             .collect()
     }
-    #[cfg(target_os = "linux")]
-    {
-        aurora_platform_linux::list_pipewire_monitor_sources()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|s| AudioSourceDescriptor {
-                id: s.id,
-                name: s.name,
-                is_default: s.is_default,
-            })
-            .collect()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         Vec::new()
     }
@@ -335,14 +309,7 @@ fn poll_platform_sessions(now_monotonic_ms: u64) -> Result<Vec<aurora_core::Medi
             .list_sessions(now_monotonic_ms)
             .map_err(|e| e.to_string())
     }
-    #[cfg(target_os = "linux")]
-    {
-        let provider = aurora_platform_linux::LinuxMprisProvider::new();
-        provider
-            .list_sessions(now_monotonic_ms)
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = now_monotonic_ms;
         Ok(Vec::new())
@@ -591,11 +558,7 @@ fn apply_start_at_login(enabled: bool) -> Result<(), String> {
     {
         aurora_platform_windows::set_start_at_login(enabled, &exe)
     }
-    #[cfg(target_os = "linux")]
-    {
-        aurora_platform_linux::set_start_at_login(enabled, &exe).map_err(|e| e.to_string())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (enabled, exe);
         Ok(())
@@ -893,32 +856,7 @@ async fn ensure_audio_loop_state_inner(
                     }
                 });
             }
-            #[cfg(target_os = "linux")]
-            {
-                let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-                let stop_clone = stop_flag.clone();
-                let src_for_linux = _source_id;
-                let worker = std::thread::spawn(move || {
-                    let _ = aurora_platform_linux::run_pipewire_monitor_loop(
-                        src_for_linux,
-                        stop_clone,
-                        tx,
-                    );
-                });
-                let mut last_emit = Instant::now();
-                while let Some(feat) = rx.blocking_recv() {
-                    if let Ok(mut rt) = state_bg.try_lock() {
-                        let smoothed = rt.audio_smoother.smooth(&feat);
-                        rt.audio_features = smoothed.clone();
-                        if last_emit.elapsed() >= Duration::from_micros(16_667) {
-                            last_emit = Instant::now();
-                            let _ = app_bg.emit("aurora://audio", smoothed);
-                        }
-                    }
-                }
-                let _ = worker.join();
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+            #[cfg(not(target_os = "windows"))]
             {
                 let _ = stop_flag;
             }
@@ -1421,14 +1359,7 @@ async fn control_media_session(
         .map_err(|e| e.to_string())??;
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        aurora_platform_linux::send_mpris_transport_action(&session_id, &action)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (session_id, action);
     }

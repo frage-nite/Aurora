@@ -759,7 +759,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                 <Activity size={13} />
                 <span>
                   {audioFeatures.active
-                    ? "WASAPI/PipeWire Sync Live"
+                    ? "WASAPI Audio Sync Live"
                     : "Listening for audio..."}
                 </span>
                 <div className="meter-track">
@@ -1124,7 +1124,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
 
             {arbitrated.allSessions.length === 0 && (
               <div className="empty-sessions-note">
-                Play music in YouTube Music, Chrome/Edge, Spotify, Apple Music, VLC, or ryotunes to sync live lyrics.
+                Play music in YouTube Music, Chrome/Edge, Spotify, Apple Music, or VLC to sync live lyrics.
               </div>
             )}
           </div>

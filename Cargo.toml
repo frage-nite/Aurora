@@ -5,7 +5,6 @@ members = [
   "crates/aurora-lyrics",
   "crates/aurora-visuals",
   "crates/aurora-platform-windows",
-  "crates/aurora-platform-linux",
 ]
 resolver = "2"
 

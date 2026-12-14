@@ -26,6 +26,3 @@ dirs = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 aurora-platform-windows = { path = "../../../crates/aurora-platform-windows" }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-aurora-platform-linux = { path = "../../../crates/aurora-platform-linux" }
