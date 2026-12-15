@@ -13,6 +13,7 @@ export interface VerciVisualRow {
   fontWeight: number;
   opacity: number;
   isActive: boolean;
+  isLineFinal: boolean;
   isExitingRow: boolean;
   hasIcon: boolean;
   iconSide: "left" | "right";
@@ -88,8 +89,8 @@ function measureVerciWord(
   const fontSizeRem = baseRem * effectiveScale;
   const fontWeight = isActive ? 600 : connector ? 500 : 600;
 
-  const lineAdvanceRatio = mode === "card" ? 1.08 : 1.12;
-  const activePad = isActive ? 5 * effectiveScale : 2 * effectiveScale;
+  const lineAdvanceRatio = mode === "card" ? 1.1 : 1.18;
+  const activePad = isActive ? 8 * effectiveScale : 2 * effectiveScale;
   const rowHeightPx = fontSizeRem * 16 * lineAdvanceRatio + activePad;
 
   const iconScale = mode === "card" ? 0.88 : 0.9;
@@ -181,6 +182,7 @@ export function computeVerciVisualLayout(
       fontWeight: spec.fontWeight,
       opacity,
       isActive: spec.isActive,
+      isLineFinal: i === words.length - 1,
       isExitingRow: false,
       hasIcon: spec.hasIcon,
       iconSide: spec.iconSide,
@@ -212,6 +214,7 @@ export function computeVerciVisualLayout(
       fontWeight: exitSpec.fontWeight,
       opacity: 0,
       isActive: false,
+      isLineFinal: false,
       isExitingRow: true,
       hasIcon: exitSpec.hasIcon,
       iconSide: exitSpec.iconSide,
@@ -240,23 +243,18 @@ export function computeVerciVisualLayout(
 }
 
 /**
- * Evaluates gentle continuous ambient sway and breathing transform for Verci Visual
- * so the stage remains subtly alive between discrete word transitions.
+ * Evaluates clean beat-pulse scale transform for Verci Visual.
+ * Keeps settled text rock-steady at 60fps without 3D subpixel shimmer,
+ * matching the crisp Verci Visual frame capture.
  */
 export function computeVerciStageTransform(
-  timeMs: number,
+  _timeMs: number,
   pulseBoost: number,
   reducedMotion: boolean,
   mode: VerciStageMode
 ): string {
   if (reducedMotion || mode === "card") {
-    return `scale(${pulseBoost.toFixed(4)})`;
+    return "scale(1)";
   }
-  const yaw = Math.sin(timeMs / 2400) * 2.4;
-  const pitch = Math.cos(timeMs / 2900) * 1.1;
-  const roll = Math.sin(timeMs / 3600) * 0.65;
-  const floatX = Math.sin(timeMs / 2700) * 3.2;
-  const floatY = Math.cos(timeMs / 3100) * 2.1;
-
-  return `perspective(1040px) translate3d(${floatX.toFixed(2)}px, ${floatY.toFixed(2)}px, 0) rotateY(${yaw.toFixed(2)}deg) rotateX(${pitch.toFixed(2)}deg) rotateZ(${roll.toFixed(2)}deg) scale(${pulseBoost.toFixed(4)})`;
+  return `scale(${pulseBoost.toFixed(4)})`;
 }

@@ -358,12 +358,14 @@ export function KeywordIconBadge({
   size = 18,
   invertOnCutout = false,
   monochromeWhite = false,
+  disableDropShadow = false,
 }: {
   word: string;
   active?: boolean;
   size?: number;
   invertOnCutout?: boolean;
   monochromeWhite?: boolean;
+  disableDropShadow?: boolean;
 }) {
   const spec = matchKeywordIcon(word);
   if (!spec) {
@@ -379,9 +381,11 @@ export function KeywordIconBadge({
       className={`keyword-badge ${active ? "is-active" : ""}`}
       style={{
         color: strokeColor,
-        filter: active
-          ? "drop-shadow(0 2px 10px rgba(0,0,0,0.45))"
-          : "drop-shadow(0 1px 6px rgba(0,0,0,0.35))",
+        filter: disableDropShadow
+          ? undefined
+          : active
+            ? "drop-shadow(0 2px 10px rgba(0,0,0,0.45))"
+            : "drop-shadow(0 1px 6px rgba(0,0,0,0.35))",
       }}
       aria-hidden="true"
     >

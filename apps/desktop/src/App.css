@@ -2976,25 +2976,90 @@ html[data-aurora-view="now-playing"] body {
 }
 
 /* =====================================================
-   4. FISHEYE VISUAL — Replicated Verci "Visual" Style
-   Centered sliding stack + inline icons + dissolving paper cutout + watermark echo
+   4. FISHEYE VISUAL — Replicated Verci "Visual" Style (60fps Compositor Spring)
    ===================================================== */
-@keyframes auroraVerciWordEnter {
-  from {
+@keyframes auroraVerciBounceEnter {
+  0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.93);
+    transform: translate3d(0, 16px, 0) scale(0.58);
+    animation-timing-function: cubic-bezier(0.18, 0.9, 0.3, 1);
   }
-  to {
+  34% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.095);
+    animation-timing-function: cubic-bezier(0.36, 0, 0.64, 1);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, 1.2px, 0) scale(0.982);
+    animation-timing-function: cubic-bezier(0.36, 0, 0.64, 1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, -0.4px, 0) scale(1.006);
+    animation-timing-function: ease-out;
+  }
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-@keyframes auroraVerciCutoutPop {
-  from {
-    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.92);
+@keyframes auroraVerciIconBounce {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.54);
+    animation-timing-function: cubic-bezier(0.18, 0.9, 0.3, 1);
   }
-  to {
+  36% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.13);
+    animation-timing-function: cubic-bezier(0.36, 0, 0.64, 1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, 0.8px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes auroraVerciCutoutFlash {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.84);
+  }
+  18% {
+    opacity: 1;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1.03);
+  }
+  64% {
+    opacity: 1;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.97);
+  }
+}
+
+@keyframes auroraVerciCutoutHold {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.84);
+  }
+  32% {
+    opacity: 1;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1.04);
+  }
+  65% {
+    opacity: 1;
+    transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.99);
+  }
+  100% {
+    opacity: 1;
     transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1);
   }
 }
@@ -3006,7 +3071,7 @@ html[data-aurora-view="now-playing"] body {
   }
   to {
     opacity: 0;
-    transform: translate3d(0, -18px, 0) scale(0.96);
+    transform: translate3d(0, -18px, 0) scale(0.95);
   }
 }
 
@@ -3016,7 +3081,7 @@ html[data-aurora-view="now-playing"] body {
     transform: translate3d(-50%, -50%, 0) scale(0.92);
   }
   to {
-    opacity: 0.048;
+    opacity: 0.045;
     transform: translate3d(-50%, -50%, 0) scale(1);
   }
 }
@@ -3033,8 +3098,21 @@ html[data-aurora-view="now-playing"] body {
   position: relative;
   width: 100%;
   height: 100%;
-  transform-style: preserve-3d;
   will-change: transform;
+}
+
+.verci-stage-origin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.verci-visual-stage.mode-hero .verci-stage-origin,
+.verci-visual-stage.mode-hero .verci-watermark-layer {
+  top: calc(50% + 10px);
 }
 
 .verci-watermark-layer {
@@ -3042,12 +3120,11 @@ html[data-aurora-view="now-playing"] body {
   left: 50%;
   top: 50%;
   color: #ffffff;
-  opacity: 0.048;
-  filter: blur(0.6px);
+  opacity: 0.045;
   transform: translate3d(-50%, -50%, 0);
   pointer-events: none;
   z-index: 0;
-  animation: auroraVerciWatermarkIn 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: auroraVerciWatermarkIn 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
   will-change: transform, opacity;
 }
 
@@ -3056,35 +3133,33 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .verci-line-layer {
-  position: absolute;
-  inset: 0;
+  position: relative;
   z-index: 1;
   pointer-events: none;
 }
 
 .verci-line-layer.is-exiting {
-  animation: auroraVerciLineExit 220ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  animation: auroraVerciLineExit 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
-}
-
-.verci-visual-stage.mode-hero .verci-word-slot,
-.verci-visual-stage.mode-hero .verci-watermark-layer {
-  top: calc(50% + 10px);
 }
 
 .verci-word-slot {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 0;
+  top: 0;
   white-space: nowrap;
   will-change: transform, opacity;
   transition:
-    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    opacity 190ms cubic-bezier(0.23, 1, 0.32, 1);
+    transform 185ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.verci-word-center {
+  transform: translate3d(-50%, -50%, 0);
 }
 
 .verci-word-enter {
-  animation: auroraVerciWordEnter 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: auroraVerciBounceEnter 250ms linear both;
   will-change: transform, opacity;
 }
 
@@ -3105,11 +3180,12 @@ html[data-aurora-view="now-playing"] body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: auroraVerciIconBounce 250ms linear both;
+  will-change: transform, opacity;
 }
 
-.verci-row-icon.is-active {
-  transform: scale(1.04);
+.verci-row-icon.is-static {
+  animation: none;
 }
 
 .verci-word-token {
@@ -3120,43 +3196,46 @@ html[data-aurora-view="now-playing"] body {
   padding: 0.01em 0.11em;
 }
 
-.verci-cutout-plate {
-  position: absolute;
-  inset: -0.02em 0;
-  border-radius: 0;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
-  transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(0.96);
-  transition:
-    opacity 130ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 130ms cubic-bezier(0.23, 1, 0.32, 1);
-  will-change: opacity, transform;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.verci-word-token.is-cutout-active .verci-cutout-plate {
-  transform: rotate(var(--verci-cutout-tilt, 0deg)) scale(1);
-}
-
-.verci-word-token.is-cutout-active:not(.is-static) .verci-cutout-plate {
-  animation: auroraVerciCutoutPop 185ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-
-.verci-word-text {
+.verci-word-base {
   position: relative;
   z-index: 1;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
-  transition: color 70ms cubic-bezier(0.23, 1, 0.32, 1);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
-.verci-word-token.is-cutout-active .verci-word-text {
-  text-shadow: none;
+.verci-cutout-overlay {
+  position: absolute;
+  inset: 0;
+  padding: 0.01em 0.11em;
+  line-height: 0.92;
+  border-radius: 0;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  transform: rotate(var(--verci-cutout-tilt, 0deg));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform, opacity;
+}
+
+.verci-word-token.is-cutout-flash .verci-cutout-overlay {
+  animation: auroraVerciCutoutFlash 215ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.verci-word-token.is-cutout-hold .verci-cutout-overlay {
+  animation: auroraVerciCutoutHold 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.verci-word-token.is-cutout-static .verci-cutout-overlay {
+  opacity: 1;
+}
+
+.verci-word-token.is-cutout-off .verci-cutout-overlay {
+  opacity: 0;
+  transition: opacity 90ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .verci-visual-stage.is-reduced-motion .verci-word-slot,
 .verci-visual-stage.is-reduced-motion .verci-word-enter,
-.verci-visual-stage.is-reduced-motion .verci-cutout-plate,
-.verci-visual-stage.is-reduced-motion .verci-word-text,
+.verci-visual-stage.is-reduced-motion .verci-cutout-overlay,
 .verci-visual-stage.is-reduced-motion .verci-row-icon,
 .verci-visual-stage.is-reduced-motion .verci-line-layer,
 .verci-visual-stage.is-reduced-motion .verci-watermark-layer {
@@ -3166,14 +3245,14 @@ html[data-aurora-view="now-playing"] body {
 
 @media (prefers-reduced-motion: reduce) {
   .verci-word-slot,
-  .verci-cutout-plate,
-  .verci-word-text,
-  .verci-row-icon {
+  .verci-cutout-overlay {
     transition-duration: 0.01ms !important;
   }
 
   .verci-word-enter,
-  .verci-word-token.is-cutout-active .verci-cutout-plate,
+  .verci-row-icon,
+  .verci-word-token.is-cutout-flash .verci-cutout-overlay,
+  .verci-word-token.is-cutout-hold .verci-cutout-overlay,
   .verci-line-layer.is-exiting,
   .verci-watermark-layer {
     animation: none !important;

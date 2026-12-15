@@ -86,9 +86,12 @@ describe("verciVisualLayout (Fisheye Visual replication of Verci Visual)", () =>
     expect(resolveVerciIconSide("hear", 4, 8)).toBe("left");
     expect(resolveVerciIconSide("rain?", 7, 8)).toBe("left");
 
+    expect(live1.find((r) => r.text === "fire")!.isLineFinal).toBe(false);
+    expect(sky.isLineFinal).toBe(true);
+
     const liveTransform = computeVerciStageTransform(1200, 1.03, false, "hero");
     const reducedTransform = computeVerciStageTransform(1200, 1, true, "hero");
-    expect(liveTransform).toContain("perspective(1040px)");
-    expect(reducedTransform).toBe("scale(1.0000)");
+    expect(liveTransform).toBe("scale(1.0300)");
+    expect(reducedTransform).toBe("scale(1)");
   });
 });

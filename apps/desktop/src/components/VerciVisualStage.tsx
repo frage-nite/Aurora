@@ -72,14 +72,14 @@ function extractVisualSnapshot(
 }
 
 /**
- * Compositor-driven renderer for Fisheye Visual (`id: "fisheye_visual"`),
+ * High-FPS GPU-composited renderer for Fisheye Visual (`id: "fisheye_visual"`),
  * replicating Verci's "Visual" stacked kinetic typography:
- * - Centered 4-word sliding column with organic stagger & micro-tilt
- * - Every matched keyword displays its glyph beside the word (alternating left/right)
- * - Active arriving words stamp inside a rotated paper cutout plate that smoothly
- *   dissolves into luminous settled text as subsequent words enter
- * - Translucent watermark echo of the active keyword icon behind the stage
- * - Zero per-frame React state churn (RAF PLL updates strictly on word/line boundaries)
+ * - Punchy elastic spring bounce per arriving word (0.58 -> 1.095 -> 0.982 -> 1.0)
+ * - Dual-layer zero-repaint cutout flash on transient words (~145ms flash -> smooth dissolve),
+ *   persistent crisp rotated stamp on line-final words
+ * - Inline keyword glyphs bouncing cleanly outside the cutout box (alternating left/right)
+ * - Soft translucent keyword watermark backdrop with zero filter raster stalls
+ * - Pure GPU translate3d(xPx, yPx, 0) sliding column anchored from centered 0x0 origin
  */
 export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
   doc,
@@ -172,7 +172,6 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
   const [exitingLine, setExitingLine] = useState<ExitingVisualLine | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
-  // Sync synchronously when card preview ticks externally or doc updates
   useEffect(() => {
     if (mode === "card") {
       const next = extractVisualSnapshot(doc, positionMs);
@@ -187,7 +186,6 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
     }
   }, [doc, mode, positionMs]);
 
-  // Smooth line transition overlap in hero/overlay
   const prevSnapRef = useRef(snap);
   useEffect(() => {
     const prev = prevSnapRef.current;
@@ -218,7 +216,7 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
         exitTimerRef.current = window.setTimeout(() => {
           setExitingLine(null);
           exitTimerRef.current = null;
-        }, 230);
+        }, 150);
       } else {
         setExitingLine(null);
       }
@@ -233,7 +231,7 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
     };
   }, []);
 
-  // Native VSync PLL & beat-pulse compositor loop (0 unnecessary React renders)
+  // Native VSync PLL & beat-pulse compositor loop (0 extra React renders)
   useEffect(() => {
     if (mode === "card") {
       return;
@@ -273,13 +271,10 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
         const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
         const pulse =
           activeAudio.active && !p.reducedMotion
-            ? 1 + activeAudio.beatPulse * 0.05
+            ? 1 + activeAudio.beatPulse * 0.045
             : 1;
-        const driftTime = p.autoPlayDemo
-          ? nowPerf - SHARED_VERCI_ORIGIN_PERF
-          : renderPosMs;
         stageRef.current.style.transform = computeVerciStageTransform(
-          driftTime,
+          nowPerf,
           pulse,
           p.reducedMotion,
           p.mode
@@ -327,17 +322,34 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
   ) =>
     rows.map((row) => {
       const iconEl = row.hasIcon ? (
-        <span className={`verci-row-icon ${row.isActive ? "is-active" : ""}`}>
+        <span
+          className={`verci-row-icon ${row.isActive ? "is-active" : ""} ${
+            staticReveal ? "is-static" : ""
+          }`}
+        >
           <KeywordIconBadge
             word={row.text}
             active={row.isActive}
             size={row.iconSizePx}
             monochromeWhite
+            disableDropShadow
           />
         </span>
       ) : null;
 
-      const showCutout = row.isActive && mode !== "card";
+      const isFinalCutout = row.isLineFinal && row.isActive && !staticReveal;
+      const isTransientCutout =
+        !row.isLineFinal && row.isActive && !staticReveal;
+      const isStaticFinalCutout =
+        row.isLineFinal && row.isActive && mode !== "card" && staticReveal;
+
+      const cutoutModeClass = isFinalCutout
+        ? "is-cutout-hold"
+        : isTransientCutout
+          ? "is-cutout-flash"
+          : isStaticFinalCutout
+            ? "is-cutout-static"
+            : "is-cutout-off";
 
       return (
         <div
@@ -347,50 +359,54 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
           }`}
           style={{
             opacity: row.opacity,
-            transform: `translate3d(calc(-50% + ${row.xPx}px), calc(-50% + ${row.yPx}px), 0) scale(${
-              row.isExitingRow ? 0.92 : 1
+            transform: `translate3d(${row.xPx}px, ${row.yPx}px, 0) scale(${
+              row.isExitingRow ? 0.9 : 1
             })`,
           }}
         >
-          <div className={`verci-word-enter ${staticReveal ? "is-static" : ""}`}>
+          <div className="verci-word-center">
             <div
-              className="verci-row-inner"
-              style={
-                {
-                  "--verci-row-tilt": `${row.rowTiltDeg}deg`,
-                } as React.CSSProperties
-              }
+              className={`verci-word-enter ${staticReveal ? "is-static" : ""}`}
             >
-              {row.iconSide === "left" && iconEl}
-              <span
-                className={`verci-word-token ${
-                  showCutout ? "is-cutout-active" : "is-settled"
-                } ${staticReveal ? "is-static" : ""}`}
+              <div
+                className="verci-row-inner"
                 style={
                   {
-                    fontSize: `${row.fontSizeRem}rem`,
-                    fontWeight: row.fontWeight,
-                    "--verci-cutout-tilt": `${row.cutoutTiltDeg}deg`,
+                    "--verci-row-tilt": `${row.rowTiltDeg}deg`,
                   } as React.CSSProperties
                 }
               >
+                {row.iconSide === "left" && iconEl}
                 <span
-                  className="verci-cutout-plate"
-                  style={{
-                    backgroundColor: colors.highlightBg,
-                    opacity: showCutout ? 1 : 0,
-                  }}
-                />
-                <span
-                  className="verci-word-text"
-                  style={{
-                    color: showCutout ? colors.highlightText : colors.text,
-                  }}
+                  className={`verci-word-token ${cutoutModeClass}`}
+                  style={
+                    {
+                      fontSize: `${row.fontSizeRem}rem`,
+                      fontWeight: row.fontWeight,
+                      "--verci-cutout-tilt": `${row.cutoutTiltDeg}deg`,
+                    } as React.CSSProperties
+                  }
                 >
-                  {row.text}
+                  <span
+                    className="verci-word-base"
+                    style={{ color: colors.text }}
+                  >
+                    {row.text}
+                  </span>
+                  {mode !== "card" && (
+                    <span
+                      className="verci-cutout-overlay"
+                      style={{
+                        backgroundColor: colors.highlightBg,
+                        color: colors.highlightText,
+                      }}
+                    >
+                      {row.text}
+                    </span>
+                  )}
                 </span>
-              </span>
-              {row.iconSide === "right" && iconEl}
+                {row.iconSide === "right" && iconEl}
+              </div>
             </div>
           </div>
         </div>
@@ -424,20 +440,22 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
             />
           </div>
         )}
-        {exitingLine && (
-          <div key={exitingLine.key} className="verci-line-layer is-exiting">
-            {renderRows(
-              exitingLine.layout.rows.filter((r) => !r.isExitingRow),
-              exitingLine.key,
-              true
-            )}
-          </div>
-        )}
-        {!snap.hidden && (
-          <div key={snap.lineKey} className="verci-line-layer is-current">
-            {renderRows(layout.rows, snap.lineKey, staticMode)}
-          </div>
-        )}
+        <div className="verci-stage-origin">
+          {exitingLine && (
+            <div key={exitingLine.key} className="verci-line-layer is-exiting">
+              {renderRows(
+                exitingLine.layout.rows.filter((r) => !r.isExitingRow),
+                exitingLine.key,
+                true
+              )}
+            </div>
+          )}
+          {!snap.hidden && (
+            <div key={snap.lineKey} className="verci-line-layer is-current">
+              {renderRows(layout.rows, snap.lineKey, staticMode)}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

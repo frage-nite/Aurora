@@ -327,7 +327,7 @@ export const App: React.FC = () => {
         setAppState(snap);
         setSelectedStyle((snap.preferences.lyricStyle || "ship") as LyricStyleId);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     listen<AuroraAppState>("aurora://state", (event) => {
       const snap = event.payload;
@@ -361,7 +361,7 @@ export const App: React.FC = () => {
       .then((fn) => {
         unlistenState = fn;
       })
-      .catch(() => {});
+      .catch(() => { });
 
     listen<AudioFeatures>("aurora://audio", (event) => {
       targetAudioRef.current = event.payload;
@@ -375,7 +375,7 @@ export const App: React.FC = () => {
       .then((fn) => {
         unlistenAudio = fn;
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       if (unlistenState) unlistenState();
@@ -402,11 +402,11 @@ export const App: React.FC = () => {
         const rawTarget = anchor
           ? resolveAnchoredTargetMs(anchor, now)
           : estimatePositionMs(
-              null,
-              stateSyncEmittedMsRef.current + (now - stateSyncPerfRef.current),
-              stateSyncEmittedMsRef.current,
-              0
-            );
+            null,
+            stateSyncEmittedMsRef.current + (now - stateSyncPerfRef.current),
+            stateSyncEmittedMsRef.current,
+            0
+          );
         const pos = advanceSmoothPlaybackClock(
           nowPlayingPllRef.current,
           anchor?.trackKey ?? "",
@@ -604,7 +604,7 @@ export const App: React.FC = () => {
   const selectedSession = appState.arbitrated.selected;
   const hasLiveLyrics = Boolean(
     appState.lyrics &&
-      (appState.lyrics.lines.length > 0 || appState.lyrics.plainParagraphs.length > 0)
+    (appState.lyrics.lines.length > 0 || appState.lyrics.plainParagraphs.length > 0)
   );
 
   const isHeroActive = prefs.lyricStyle === heroStyleDef.id;
@@ -619,14 +619,13 @@ export const App: React.FC = () => {
   const heroBg = prefs.blackBackground
     ? "#000000"
     : prefs.matchAlbumCover && appState.arbitrated.selected
-    ? `radial-gradient(circle at 82% 58%, ${appState.palette.glow}88 0%, transparent 46%), radial-gradient(circle at 34% 38%, ${appState.palette.secondary}ee 0%, ${appState.palette.primary}f2 60%, ${appState.palette.tertiary} 100%)`
-    : heroStyleDef.heroGradient;
+      ? `radial-gradient(circle at 82% 58%, ${appState.palette.glow}88 0%, transparent 46%), radial-gradient(circle at 34% 38%, ${appState.palette.secondary}ee 0%, ${appState.palette.primary}f2 60%, ${appState.palette.tertiary} 100%)`
+      : heroStyleDef.heroGradient;
 
   return (
     <div
-      className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""} ${
-        prefs.blackBackground ? "is-pitch-black" : ""
-      }`}
+      className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""} ${prefs.blackBackground ? "is-pitch-black" : ""
+        }`}
     >
       <TopBarPopovers
         activePopover={activePopover}
@@ -667,9 +666,8 @@ export const App: React.FC = () => {
             <div
               className="hero-border-preview-rim"
               style={{
-                boxShadow: `inset 0 0 ${Math.round(prefs.borderThickness * 2.2)}px ${
-                  prefs.borderAutoColors ? appState.palette.glow : prefs.borderColor1
-                }66`,
+                boxShadow: `inset 0 0 ${Math.round(prefs.borderThickness * 2.2)}px ${prefs.borderAutoColors ? appState.palette.glow : prefs.borderColor1
+                  }66`,
               }}
             />
           )}
@@ -716,10 +714,10 @@ export const App: React.FC = () => {
                     {appState.lyrics?.attribution
                       ? ` · ${appState.lyrics.provider}`
                       : appState.lyricsLoading
-                      ? " · Searching lyrics..."
-                      : !hasLiveLyrics
-                      ? " · No synced match"
-                      : " · Live on display"}
+                        ? " · Searching lyrics..."
+                        : !hasLiveLyrics
+                          ? " · No synced match"
+                          : " · Live on display"}
                   </span>
                 ) : null}
                 {selectedSession && !hasLiveLyrics && !appState.lyricsLoading && (
