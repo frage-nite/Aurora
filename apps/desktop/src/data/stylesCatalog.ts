@@ -53,12 +53,12 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     category: "Kinetic type",
     name: "Glyph",
     description:
-      "A tight stack of three words, bulging through an optical fisheye lens.",
+      "A tight stack of three words, bulging smoothly through a lens without icons.",
     heroGradient:
       "radial-gradient(circle at 86% 52%, rgba(232, 122, 102, 0.54) 0%, transparent 46%), radial-gradient(circle at 36% 42%, rgba(132, 26, 92, 0.88) 0%, #340b38 64%, #0d0410 100%)",
     cardGradient:
       "radial-gradient(circle at 88% 66%, rgba(236, 126, 104, 0.72) 0%, transparent 50%), linear-gradient(135deg, #4b1248 0%, #86295d 56%, #4d193b 100%)",
-    accentHex: "#f4b4a8",
+    accentHex: "#ffffff",
     demoLines: [
       "I keep your name like a lucky coin",
       "Dance with me till the morning sun",

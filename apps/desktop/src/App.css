@@ -2823,38 +2823,52 @@ html[data-aurora-view="now-playing"] body {
   will-change: transform;
 }
 
-.fisheye-drum-layer {
+.fisheye-drum-origin {
   position: absolute;
-  inset: 0;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.fisheye-drum-layer {
+  position: relative;
   transform-style: preserve-3d;
   pointer-events: none;
 }
 
 .fisheye-drum-layer.is-current {
-  animation: auroraFisheyeLineEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: auroraFisheyeLineEnter 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fisheye-drum-layer.is-exiting {
-  animation: auroraFisheyeLineExit 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: auroraFisheyeLineExit 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
 .fisheye-drum-slot {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 0;
+  top: 0;
   white-space: nowrap;
   transform-style: preserve-3d;
   will-change: transform, opacity;
   transition:
-    transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform 235ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fisheye-drum-center {
+  transform: translate3d(-50%, -50%, 0);
+  transform-style: preserve-3d;
 }
 
 @keyframes auroraFisheyeEcho {
   0% {
-    opacity: 0.34;
-    transform: translate3d(-4px, 0, -8px) scaleX(1.18) scaleY(0.94);
+    opacity: 0.28;
+    transform: translate3d(-3px, 0, -6px) scaleX(1.14) scaleY(0.95);
   }
   100% {
     opacity: 0;
@@ -2877,12 +2891,11 @@ html[data-aurora-view="now-playing"] body {
   justify-content: center;
   letter-spacing: -0.032em;
   line-height: 0.94;
-  color: rgba(255, 255, 255, 0.72);
-  filter: blur(1.4px);
+  color: rgba(255, 255, 255, 0.68);
   pointer-events: none;
   white-space: nowrap;
   will-change: transform, opacity;
-  animation: auroraFisheyeEcho 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: auroraFisheyeEcho 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .fisheye-drum-inline {

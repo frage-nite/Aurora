@@ -27,7 +27,6 @@ import {
 } from "../utils/typeGardenEngine";
 import { FisheyeDrumStage } from "./FisheyeDrumStage";
 import { ShipWallStage } from "./ShipWallStage";
-import { GlyphFisheyeStage } from "./GlyphFisheyeStage";
 import { VerciVisualStage } from "./VerciVisualStage";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
 import { SmoothLegacyStage } from "./SmoothLegacyStage";
@@ -191,16 +190,17 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 3. GLYPH (id: "visual" — Whoopy-style iconless 3-word stack warped through WebGL optical fisheye lens)
+  // 3. GLYPH (id: "visual" — Whoopy's 3-word spherical bulging lens drum cleanly without icons/emojis)
   if (styleId === "visual") {
     return (
-      <GlyphFisheyeStage
+      <FisheyeDrumStage
         doc={doc}
         positionMs={positionMs}
         preferences={preferences}
         palette={palette}
         audioFeatures={audioFeatures}
         mode={mode}
+        withIcons={false}
         reducedMotion={reducedMotion}
         autoPlayDemo={autoPlayDemo}
         isPlaying={isPlaying}
