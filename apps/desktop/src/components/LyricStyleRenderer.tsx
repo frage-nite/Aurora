@@ -26,6 +26,7 @@ import {
   buildFloralCollagePlan,
 } from "../utils/typeGardenEngine";
 import { FisheyeDrumStage } from "./FisheyeDrumStage";
+import { GlyphDrumStage } from "./GlyphDrumStage";
 import { ShipWallStage } from "./ShipWallStage";
 import { VerciVisualStage } from "./VerciVisualStage";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
@@ -190,17 +191,16 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 3. GLYPH (id: "visual" — Whoopy's 3-word spherical bulging lens drum cleanly without icons/emojis)
+  // 3. GLYPH (id: "visual" — Dedicated iconless 3-word spherical lens drum)
   if (styleId === "visual") {
     return (
-      <FisheyeDrumStage
+      <GlyphDrumStage
         doc={doc}
         positionMs={positionMs}
         preferences={preferences}
         palette={palette}
         audioFeatures={audioFeatures}
         mode={mode}
-        withIcons={false}
         reducedMotion={reducedMotion}
         autoPlayDemo={autoPlayDemo}
         isPlaying={isPlaying}

@@ -230,7 +230,7 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
         exitTimerRef.current = window.setTimeout(() => {
           setExitingLine(null);
           exitTimerRef.current = null;
-        }, 190);
+        }, 230);
       } else {
         setExitingLine(null);
       }
@@ -363,7 +363,6 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
           active={row.role === "focal"}
           size={row.iconSizePx}
           monochromeWhite={preferences.matchAlbumCover}
-          disableDropShadow
         />
       ) : null;
 
@@ -379,40 +378,38 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
           className={`fisheye-drum-slot role-${row.role}`}
           style={{
             opacity: row.opacity,
-            transform: `translate3d(0, ${row.yPx}px, ${row.zPx}px) rotateX(${row.rotateXDeg}deg) skewX(${row.skewXDeg}deg) rotateZ(${row.tiltDeg}deg) scale(${row.scale})`,
+            transform: `translate3d(-50%, calc(-50% + ${row.yPx}px), ${row.zPx}px) rotateX(${row.rotateXDeg}deg) skewX(${row.skewXDeg}deg) rotateZ(${row.tiltDeg}deg) scale(${row.scale})`,
           }}
         >
-          <div className="fisheye-drum-center">
-            <span className="fisheye-drum-inline">
-              {row.iconSide === "left" && iconNode}
-              <span className="fisheye-drum-word-wrap">
-                {row.role === "focal" && !reducedMotion && !row.isCutout && mode !== "card" && (
-                  <span
-                    key={`${prefix}-echo-${row.index}`}
-                    className="fisheye-drum-echo"
-                    style={{
-                      fontSize: `${row.fontSizeRem}rem`,
-                      fontWeight: row.fontWeight,
-                    }}
-                  >
-                    {row.text}
-                  </span>
-                )}
+          <span className="fisheye-drum-inline">
+            {row.iconSide === "left" && iconNode}
+            <span className="fisheye-drum-word-wrap">
+              {row.role === "focal" && !reducedMotion && !row.isCutout && mode !== "card" && (
                 <span
-                  className={`fisheye-drum-word ${row.isCutout ? "is-cutout" : "is-plain"}`}
+                  key={`${prefix}-echo-${row.index}`}
+                  className="fisheye-drum-echo"
                   style={{
                     fontSize: `${row.fontSizeRem}rem`,
                     fontWeight: row.fontWeight,
-                    backgroundColor: row.isCutout ? colors.highlightBg : "transparent",
-                    color: textColor,
                   }}
                 >
                   {row.text}
                 </span>
+              )}
+              <span
+                className={`fisheye-drum-word ${row.isCutout ? "is-cutout" : "is-plain"}`}
+                style={{
+                  fontSize: `${row.fontSizeRem}rem`,
+                  fontWeight: row.fontWeight,
+                  backgroundColor: row.isCutout ? colors.highlightBg : "transparent",
+                  color: textColor,
+                }}
+              >
+                {row.text}
               </span>
-              {row.iconSide === "right" && iconNode}
             </span>
-          </div>
+            {row.iconSide === "right" && iconNode}
+          </span>
         </div>
       );
     });
@@ -430,23 +427,21 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
       style={{ fontFamily }}
     >
       <div ref={stageRef} className="fisheye-drum-3d" aria-hidden="true">
-        <div className="fisheye-drum-origin">
-          {exitingLine && (
-            <div key={exitingLine.key} className="fisheye-drum-layer is-exiting">
-              {renderRows(
-                exitingLine.layout.rows.filter(
-                  (r) => r.role === "near-top" || r.role === "focal" || r.role === "near-bottom"
-                ),
-                exitingLine.key
-              )}
-            </div>
-          )}
-          {!snap.hidden && (
-            <div key={snap.lineKey} className="fisheye-drum-layer is-current">
-              {renderRows(layout.rows, snap.lineKey)}
-            </div>
-          )}
-        </div>
+        {exitingLine && (
+          <div key={exitingLine.key} className="fisheye-drum-layer is-exiting">
+            {renderRows(
+              exitingLine.layout.rows.filter(
+                (r) => r.role === "near-top" || r.role === "focal" || r.role === "near-bottom"
+              ),
+              exitingLine.key
+            )}
+          </div>
+        )}
+        {!snap.hidden && (
+          <div key={snap.lineKey} className="fisheye-drum-layer is-current">
+            {renderRows(layout.rows, snap.lineKey)}
+          </div>
+        )}
       </div>
     </div>
   );
