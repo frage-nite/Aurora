@@ -1,101 +1,61 @@
 import { describe, expect, it } from "vitest";
 import { STYLES_CATALOG, buildDemoDocument } from "../src/data/stylesCatalog";
-import { computeActiveFrame } from "../src/utils/wordSync";
 import {
-  buildGlyphRibbonPlan,
-  computeGlyphTickerOffset,
-  evaluateGlyphRibbonCamera,
-  evaluateGlyphWordSlice,
-  isRibbonEmphasisWord,
-  pickContrastInk,
-} from "../src/utils/visualCascadeLayout";
+  computeGlyphLensState,
+  evaluateDrumSpring,
+  evaluateFisheyeWarp,
+} from "../src/utils/glyphFisheyeMath";
 
-describe("visualCascadeLayout (Glyph Kinetic Bauhaus Ribbon & Chromatic Slice)", () => {
-  it("preserves slot 3 (id: visual) as Glyph with electric carbon/cyan identity and WCAG contrast", () => {
+describe("glyphFisheyeMath (Glyph Verci-style Optical Fisheye Lens)", () => {
+  it("configures slot 3 (id: visual) as Glyph with plum-coral fisheye identity and iconless lines", () => {
     const slot3 = STYLES_CATALOG[2];
     expect(slot3.id).toBe("visual");
     expect(slot3.name).toBe("Glyph");
-    expect(slot3.accentHex).toBe("#38bdf8");
-    expect(slot3.heroGradient).toContain("#090d14");
-    expect(slot3.description.toLowerCase()).toContain("ribbon");
+    expect(slot3.heroGradient).toContain("#340b38");
+    expect(slot3.cardGradient).toContain("#4b1248");
+    expect(slot3.description.toLowerCase()).toContain("fisheye");
     expect(slot3.demoLines).toHaveLength(3);
-
-    expect(pickContrastInk("#38bdf8")).toBe("#071310");
-    expect(pickContrastInk("#ffffff")).toBe("#071310");
-    expect(pickContrastInk("#1e1b4b")).toBe("#ffffff");
-    expect(pickContrastInk("#831843")).toBe("#ffffff");
   });
 
-  it("builds horizontal ribbon coordinates monotonically with emphasis tagging", () => {
+  it("produces radial barrel magnification at center and compression toward circular lens edges", () => {
+    const center = evaluateFisheyeWarp(0, 0);
+    const mid = evaluateFisheyeWarp(0, 0.45);
+    const edge = evaluateFisheyeWarp(0, 0.88);
+    const outside = evaluateFisheyeWarp(0, 1.15);
+
+    expect(center.radialScale).toBeCloseTo(0.56, 2);
+    expect(center.apertureAlpha).toBe(1);
+    expect(mid.radialScale).toBeGreaterThan(center.radialScale);
+    expect(edge.radialScale).toBeGreaterThan(1.0);
+    expect(edge.apertureAlpha).toBeLessThan(1);
+    expect(edge.apertureAlpha).toBeGreaterThan(0);
+    expect(outside.apertureAlpha).toBe(0);
+  });
+
+  it("drives continuous rolling drum progression, paper cutout strips, and reducedMotion stability", () => {
     const doc = buildDemoDocument("visual");
-    const frame = computeActiveFrame(doc, 0);
-    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
 
-    expect(plan.words.length).toBe(frame.words.length);
-    expect(plan.totalWidthPx).toBeGreaterThan(200);
-    expect(isRibbonEmphasisWord("water,")).toBe(true);
-    expect(isRibbonEmphasisWord("on")).toBe(false);
-    expect(isRibbonEmphasisWord("the")).toBe(false);
+    // Word 0 lead cutout flash holds crisp inside first 150ms
+    const w0Start = computeGlyphLensState(doc, 40, false);
+    expect(w0Start.hidden).toBe(false);
+    expect(w0Start.activeWordIndex).toBe(0);
+    expect(w0Start.visibleWords[0].isCutout).toBe(true);
+    expect(w0Start.visibleWords[0].cutoutAlpha).toBe(1);
+    // Word 1 waits cleanly behind lead cutout flash before fading in
+    expect(w0Start.visibleWords[1].opacityScale).toBe(0);
+    expect(w0Start.visibleWords[1].isCutout).toBe(true);
 
-    for (let i = 1; i < plan.words.length; i++) {
-      expect(plan.words[i].worldX).toBeGreaterThan(plan.words[i - 1].worldX);
-    }
-  });
+    // Mid-roll transition smoothly interpolates scrollSlot rather than snapping
+    const lineStepMs = 3400 / doc.lines[0].words.length;
+    const midRoll = computeGlyphLensState(doc, lineStepMs * 2 + 70, false);
+    expect(midRoll.activeWordIndex).toBe(2);
+    expect(midRoll.scrollSlot).toBeGreaterThan(1);
+    expect(midRoll.scrollSlot).toBeLessThan(2.08);
+    expect(evaluateDrumSpring(0.5)).toBeGreaterThan(0.95);
 
-  it("tracks active word smoothly with horizontal ribbon camera", () => {
-    const doc = buildDemoDocument("visual");
-    const frame = computeActiveFrame(doc, 0);
-    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
-
-    const camStart = evaluateGlyphRibbonCamera(plan, plan.words[0].startMs + 10);
-    expect(camStart.activeIndex).toBe(0);
-    expect(camStart.targetX).toBeCloseTo(plan.words[0].worldX, 1);
-
-    const w3 = plan.words[3];
-    const camMid = evaluateGlyphRibbonCamera(plan, w3.startMs + 20);
-    expect(camMid.activeIndex).toBe(3);
-    expect(camMid.targetX).toBeGreaterThan(camStart.targetX);
-    expect(camMid.lineProgress).toBeGreaterThan(0.2);
-  });
-
-  it("evaluates sliced shutter convergence, elastic shear, chromatic prism hit, and beat ripple", () => {
-    const doc = buildDemoDocument("visual");
-    const frame = computeActiveFrame(doc, 0);
-    const plan = buildGlyphRibbonPlan("line-0", frame.words, 44);
-    const w0 = plan.words[0];
-
-    const onset = evaluateGlyphWordSlice(w0, true, w0.startMs + 15, 0.5, false);
-    const settled = evaluateGlyphWordSlice(w0, true, w0.startMs + 260, 0.8, false);
-    const passed = evaluateGlyphWordSlice(w0, false, w0.endMs + 220, 0, false);
-    const upcoming = evaluateGlyphWordSlice(w0, false, w0.startMs - 500, 0, false);
-
-    expect(onset.sliceSplitPx).toBeGreaterThan(8);
-    expect(onset.chromaSplitPx).toBeGreaterThan(4);
-    expect(Math.abs(onset.skewX)).toBeGreaterThan(0.05);
-    expect(onset.scaleX).toBeGreaterThan(1.03);
-
-    expect(settled.sliceSplitPx).toBe(0);
-    expect(settled.chromaSplitPx).toBe(0);
-    expect(settled.skewX).toBe(0);
-    expect(settled.ripplePx).toBeGreaterThan(2);
-
-    expect(passed.isPassed).toBe(true);
-    expect(passed.opacity).toBeLessThan(0.5);
-    expect(upcoming.opacity).toBeLessThan(0.5);
-
-    const reduced = evaluateGlyphWordSlice(w0, true, w0.startMs + 15, 0.9, true);
-    expect(reduced.sliceSplitPx).toBe(0);
-    expect(reduced.chromaSplitPx).toBe(0);
-    expect(reduced.ripplePx).toBe(0);
-    expect(reduced.skewX).toBe(0);
-  });
-
-  it("computes continuous marquee ticker offset and freezes under reducedMotion", () => {
-    const o1 = computeGlyphTickerOffset(0, 300, 40, false);
-    const o2 = computeGlyphTickerOffset(1500, 300, 40, false);
-    expect(o1).toBeCloseTo(0);
-    expect(o2).toBeCloseTo(-60, 1);
-
-    expect(computeGlyphTickerOffset(1500, 300, 40, true)).toBe(0);
+    // Reduced motion locks discrete positions with no smear or flash cutout
+    const reduced = computeGlyphLensState(doc, lineStepMs * 2 + 40, true);
+    expect(reduced.scrollSlot).toBe(2);
+    expect(reduced.lineEnterProgress).toBe(1);
   });
 });

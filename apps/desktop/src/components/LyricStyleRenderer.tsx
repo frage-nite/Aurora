@@ -27,7 +27,7 @@ import {
 } from "../utils/typeGardenEngine";
 import { FisheyeDrumStage } from "./FisheyeDrumStage";
 import { ShipWallStage } from "./ShipWallStage";
-import { VisualCascadeStage } from "./VisualCascadeStage";
+import { GlyphFisheyeStage } from "./GlyphFisheyeStage";
 import { VerciVisualStage } from "./VerciVisualStage";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
 import { SmoothLegacyStage } from "./SmoothLegacyStage";
@@ -191,10 +191,10 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 3. GLYPH (id: "visual" — Hardware-accelerated Canvas2D Kinetic Bauhaus Ribbon & Chromatic Slice)
+  // 3. GLYPH (id: "visual" — Whoopy-style iconless 3-word stack warped through WebGL optical fisheye lens)
   if (styleId === "visual") {
     return (
-      <VisualCascadeStage
+      <GlyphFisheyeStage
         doc={doc}
         positionMs={positionMs}
         preferences={preferences}
