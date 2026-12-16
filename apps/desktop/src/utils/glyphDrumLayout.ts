@@ -92,7 +92,9 @@ export function computeGlyphDrumLayout(
   const lensHalfHPx =
     mode === "card"
       ? Math.min(safeH * 0.54, safeW * 0.42)
-      : Math.min(safeH * 0.56, safeW * 0.45, 240 * effectiveSize);
+      : mode === "overlay"
+        ? Math.min(safeH * 0.44, safeW * 0.32, 128 * effectiveSize)
+        : Math.min(safeH * 0.56, safeW * 0.45, 240 * effectiveSize);
 
   // Tight asymmetric aperture trims upper neighbor cap & lower cutout strip cleanly
   const clipTopPx = -Math.min(safeH * 0.46, lensHalfHPx * 0.80);
