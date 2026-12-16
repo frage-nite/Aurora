@@ -2942,131 +2942,15 @@ html[data-aurora-view="now-playing"] body {
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  overflow: hidden;
   pointer-events: none;
 }
 
-.glyph-drum-3d {
-  position: relative;
+.glyph-drum-gl-canvas {
+  display: block;
   width: 100%;
   height: 100%;
-  transform-style: preserve-3d;
-  will-change: transform;
-}
-
-.glyph-drum-origin {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-  transform-style: preserve-3d;
   pointer-events: none;
-}
-
-.glyph-drum-layer {
-  position: relative;
-  transform-style: preserve-3d;
-  pointer-events: none;
-}
-
-.glyph-drum-layer.is-current {
-  animation: auroraFisheyeLineEnter 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.glyph-drum-layer.is-exiting {
-  animation: auroraFisheyeLineExit 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, opacity;
-}
-
-.glyph-drum-slot {
-  position: absolute;
-  left: 0;
-  top: 0;
-  white-space: nowrap;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
-  transition:
-    transform 235ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.glyph-drum-center {
-  transform: translate3d(-50%, -50%, 0);
-  transform-style: preserve-3d;
-}
-
-@keyframes auroraGlyphEcho {
-  0% {
-    opacity: 0.28;
-    transform: translate3d(-3px, 0, -6px) scaleX(1.14) scaleY(0.95);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
-  }
-}
-
-.glyph-drum-word-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.glyph-drum-echo {
-  position: absolute;
-  inset: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  letter-spacing: -0.032em;
-  line-height: 0.94;
-  color: rgba(255, 255, 255, 0.68);
-  pointer-events: none;
-  white-space: nowrap;
-  will-change: transform, opacity;
-  animation: auroraGlyphEcho 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.glyph-drum-word {
-  position: relative;
-  display: inline-block;
-  letter-spacing: -0.032em;
-  line-height: 0.94;
-  padding: 0 7px 2px;
-  border-radius: 0;
-  backface-visibility: hidden;
-}
-
-.glyph-drum-word.is-plain {
-  text-shadow: 0 6px 22px rgba(0, 0, 0, 0.34);
-}
-
-.glyph-drum-word.is-cutout {
-  text-shadow: none;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
-}
-
-.glyph-drum-stage.is-reduced-motion .glyph-drum-slot,
-.glyph-drum-stage.is-reduced-motion .glyph-drum-word,
-.glyph-drum-stage.is-reduced-motion .glyph-drum-layer,
-.glyph-drum-stage.is-reduced-motion .glyph-drum-echo {
-  animation: none !important;
-  transition-duration: 0.01ms !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .glyph-drum-slot,
-  .glyph-drum-word {
-    transition-duration: 0.01ms !important;
-  }
-
-  .glyph-drum-layer.is-current,
-  .glyph-drum-layer.is-exiting,
-  .glyph-drum-echo {
-    animation: none !important;
-  }
 }
 
 @media (max-width: 640px) {

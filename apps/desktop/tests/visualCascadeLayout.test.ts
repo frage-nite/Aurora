@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { STYLES_CATALOG, buildDemoDocument } from "../src/data/stylesCatalog";
 import {
-  computeFisheyeDrumLayout,
-  computeFisheyeLensTransform,
-} from "../src/utils/fisheyeDrumLayout";
+  computeGlyphDrumLayout,
+  computeGlyphLensUniforms,
+} from "../src/utils/glyphDrumLayout";
 import { TimedWord } from "../src/utils/wordSync";
 
 function toTimedLine(text: string, activeIdx: number): TimedWord[] {
@@ -22,8 +22,8 @@ function toTimedLine(text: string, activeIdx: number): TimedWord[] {
     }));
 }
 
-describe("Glyph (Whoopy 3-word barrel drum typography without icons)", () => {
-  it("configures slot 3 (id: visual) as Glyph with Whoopy lens aesthetic and 3 demo lines", () => {
+describe("Glyph (optical fisheye 3-word lens drum matching Verci Fisheye)", () => {
+  it("configures slot 3 (id: visual) as Glyph with Verci Fisheye gradient and demo lines", () => {
     const slot3 = STYLES_CATALOG[2];
     expect(slot3.id).toBe("visual");
     expect(slot3.name).toBe("Glyph");
@@ -33,22 +33,29 @@ describe("Glyph (Whoopy 3-word barrel drum typography without icons)", () => {
     expect(slot3.demoLines).toHaveLength(3);
   });
 
-  it("computes the Whoopy 3-word spherical drum layout and wide-angle lens perspective", () => {
+  it("computes the 3-word optical fisheye stack, horizon clip, and barrel lens uniforms", () => {
     const doc = buildDemoDocument("visual");
     const words = toTimedLine(doc.lines[1].text, 2);
-    const layout = computeFisheyeDrumLayout(words, 2, 220, 1, "hero", false);
+    const layout = computeGlyphDrumLayout(words, 2, 2, 260, 1, 640, 340, "hero", false);
 
     expect(layout.activeIdx).toBe(2);
+    expect(layout.clipBottomPx).toBeGreaterThan(0);
+    expect(layout.clipTopPx).toBeLessThan(0);
+
     const focal = layout.rows.find((r) => r.role === "focal")!;
     const nearTop = layout.rows.find((r) => r.role === "near-top")!;
     const nearBottom = layout.rows.find((r) => r.role === "near-bottom")!;
 
     expect(focal.text).toBe("me");
-    expect(focal.scale).toBe(1);
-    expect(nearTop.scale).toBeLessThan(focal.scale);
-    expect(nearBottom.isCutout).toBe(true);
+    expect(focal.scaleX).toBeCloseTo(1, 2);
+    expect(focal.scaleY).toBeCloseTo(1, 2);
+    expect(nearTop.scaleY).toBeLessThan(focal.scaleY);
+    expect(nearTop.rotateXDeg).toBeGreaterThan(0);
+    expect(nearBottom.rotateXDeg).toBeLessThan(0);
+    expect(nearBottom.cutoutStrength).toBeGreaterThan(0.8);
 
-    const t = computeFisheyeLensTransform(1200, 1, false, "hero");
-    expect(t).toContain("perspective(270px)");
+    const u = computeGlyphLensUniforms(1200, 1, false, "hero");
+    expect(u.barrelX).toBeGreaterThan(0);
+    expect(u.barrelY).toBeGreaterThan(0);
   });
 });
