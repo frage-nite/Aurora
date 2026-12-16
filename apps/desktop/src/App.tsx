@@ -29,6 +29,7 @@ import { StyleCardGrid } from "./components/StyleCardGrid";
 import { DesktopLyricsWindow } from "./components/DesktopLyricsWindow";
 import { BorderGlowWindow } from "./components/BorderGlowWindow";
 import { NowPlayingWindow } from "./components/NowPlayingWindow";
+import { getMatteNoiseDataUrl } from "./utils/matteTexture";
 
 const DEFAULT_PREFS: UserPreferences = {
   lyricStyle: "ship",
@@ -622,11 +623,21 @@ export const App: React.FC = () => {
       ? `radial-gradient(circle at 82% 58%, ${appState.palette.glow}88 0%, transparent 46%), radial-gradient(circle at 34% 38%, ${appState.palette.secondary}ee 0%, ${appState.palette.primary}f2 60%, ${appState.palette.tertiary} 100%)`
       : heroStyleDef.heroGradient;
 
+  const matteNoiseUrl = useMemo(() => getMatteNoiseDataUrl(), []);
+
   return (
     <div
       className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""} ${prefs.blackBackground ? "is-pitch-black" : ""
         }`}
+      style={
+        matteNoiseUrl
+          ? ({ "--aurora-matte-url": `url("${matteNoiseUrl}")` } as React.CSSProperties)
+          : undefined
+      }
     >
+      {!prefs.blackBackground && (
+        <div className="aurora-matte-finish-layer" aria-hidden="true" />
+      )}
       <TopBarPopovers
         activePopover={activePopover}
         setActivePopover={setActivePopover}
