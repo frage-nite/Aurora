@@ -15,10 +15,10 @@ import {
   resolveAnchoredTargetMs,
 } from "../utils/wordSync";
 import {
-  GlyphDrumLayout,
   GlyphStageMode,
   computeGlyphDrumLayout,
   computeGlyphLensUniforms,
+  glyphLengthAttenuation,
 } from "../utils/glyphDrumLayout";
 
 interface GlyphDrumStageProps {
@@ -46,27 +46,109 @@ interface DrumFrameSnapshot {
   hidden: boolean;
 }
 
-interface GlLensResources {
+interface AtlasWordEntry {
+  text: string;
+  fontSizePx: number;
+  stampW: number;
+  stampH: number;
+  boxW: number;
+  boxH: number;
+  boxCenterOffsetY: number;
+  uvPlain: [number, number, number, number];
+  uvInk: [number, number, number, number];
+}
+
+interface GlFboResources {
   gl: WebGLRenderingContext;
-  program: WebGLProgram;
-  texture: WebGLTexture;
+  quadProg: WebGLProgram;
+  lensProg: WebGLProgram;
   posBuf: WebGLBuffer;
-  aPosLoc: number;
-  uTexLoc: WebGLUniformLocation | null;
-  uAspectLoc: WebGLUniformLocation | null;
-  uBarrelXLoc: WebGLUniformLocation | null;
-  uBarrelYLoc: WebGLUniformLocation | null;
-  uZoomLoc: WebGLUniformLocation | null;
-  uTiltLoc: WebGLUniformLocation | null;
-  uPanLoc: WebGLUniformLocation | null;
-  texWidth: number;
-  texHeight: number;
+  atlasTex: WebGLTexture;
+  drumTex: WebGLTexture;
+  fbo: WebGLFramebuffer;
+  fboW: number;
+  fboH: number;
+  // Pass 1 locations
+  qPosLoc: number;
+  qAtlasLoc: WebGLUniformLocation | null;
+  qCenterYLoc: WebGLUniformLocation | null;
+  qHalfSizeNdcLoc: WebGLUniformLocation | null;
+  qHalfHPxLoc: WebGLUniformLocation | null;
+  qSinTiltLoc: WebGLUniformLocation | null;
+  qFocalDistLoc: WebGLUniformLocation | null;
+  qUvRectLoc: WebGLUniformLocation | null;
+  qColorLoc: WebGLUniformLocation | null;
+  qModeLoc: WebGLUniformLocation | null;
+  // Pass 2 locations
+  lPosLoc: number;
+  lTexLoc: WebGLUniformLocation | null;
+  lAspectLoc: WebGLUniformLocation | null;
+  lBarrelXLoc: WebGLUniformLocation | null;
+  lBarrelYLoc: WebGLUniformLocation | null;
+  lZoomLoc: WebGLUniformLocation | null;
+  lTiltLoc: WebGLUniformLocation | null;
+  lPanLoc: WebGLUniformLocation | null;
 }
 
 const SHARED_GLYPH_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
-const VERT_SRC = `
+// Pass 1: 3D rotateX perspective quad for words, cutout cards, and soft shadows
+const PASS1_VERT = `
+attribute vec2 a_pos;
+uniform float u_centerY_ndc;
+uniform vec2 u_halfSize_ndc;
+uniform float u_halfH_px;
+uniform float u_sinTilt;
+uniform float u_focalDist;
+uniform vec4 u_uvRect;
+varying vec2 v_uv;
+varying vec2 v_local;
+
+void main() {
+  float localY_px = a_pos.y * u_halfH_px;
+  float w = max(0.25, 1.0 + (localY_px * u_sinTilt) / u_focalDist);
+  float x_ndc = a_pos.x * u_halfSize_ndc.x;
+  float y_ndc = u_centerY_ndc + a_pos.y * u_halfSize_ndc.y;
+  gl_Position = vec4(x_ndc, y_ndc * w, 0.0, w);
+  v_uv = vec2(
+    mix(u_uvRect.x, u_uvRect.z, a_pos.x * 0.5 + 0.5),
+    mix(u_uvRect.w, u_uvRect.y, a_pos.y * 0.5 + 0.5)
+  );
+  v_local = a_pos;
+}
+`;
+
+const PASS1_FRAG = `
+precision highp float;
+uniform sampler2D u_atlas;
+uniform vec4 u_color;
+uniform int u_mode;
+varying vec2 v_uv;
+varying vec2 v_local;
+
+void main() {
+  if (u_mode == 0) {
+    // Solid anti-aliased cutout box
+    gl_FragColor = u_color;
+    return;
+  }
+  if (u_mode == 1) {
+    // Soft GPU drop-shadow quad behind cutout box (zero CPU blur)
+    vec2 d = max(abs(v_local) - vec2(0.76, 0.62), 0.0);
+    float dist = length(d / vec2(0.24, 0.38));
+    float a = pow(clamp(1.0 - dist, 0.0, 1.0), 1.8) * u_color.a;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+    return;
+  }
+  // Pre-multiplied cached glyph sprite
+  vec4 tex = texture2D(u_atlas, v_uv);
+  gl_FragColor = tex * u_color.a;
+}
+`;
+
+// Pass 2: Optical Fisheye Barrel Lens Shader
+const LENS_VERT = `
 attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() {
@@ -75,7 +157,7 @@ void main() {
 }
 `;
 
-const FRAG_SRC = `
+const LENS_FRAG = `
 precision highp float;
 uniform sampler2D u_tex;
 uniform float u_aspect;
@@ -126,7 +208,37 @@ function compileShader(
   return shader;
 }
 
-function initGlResources(canvas: HTMLCanvasElement): GlLensResources | null {
+function linkProgram(
+  gl: WebGLRenderingContext,
+  vertSrc: string,
+  fragSrc: string
+): WebGLProgram | null {
+  const v = compileShader(gl, gl.VERTEX_SHADER, vertSrc);
+  const f = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+  if (!v || !f) {
+    if (v) gl.deleteShader(v);
+    if (f) gl.deleteShader(f);
+    return null;
+  }
+  const prog = gl.createProgram();
+  if (!prog) {
+    gl.deleteShader(v);
+    gl.deleteShader(f);
+    return null;
+  }
+  gl.attachShader(prog, v);
+  gl.attachShader(prog, f);
+  gl.linkProgram(prog);
+  gl.deleteShader(v);
+  gl.deleteShader(f);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    gl.deleteProgram(prog);
+    return null;
+  }
+  return prog;
+}
+
+function initGlFboResources(canvas: HTMLCanvasElement): GlFboResources | null {
   const opts: WebGLContextAttributes = {
     alpha: true,
     premultipliedAlpha: true,
@@ -140,37 +252,25 @@ function initGlResources(canvas: HTMLCanvasElement): GlLensResources | null {
     (canvas.getContext("webgl", opts) as WebGLRenderingContext | null);
   if (!gl) return null;
 
-  const vert = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-  const frag = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-  if (!vert || !frag) {
-    if (vert) gl.deleteShader(vert);
-    if (frag) gl.deleteShader(frag);
-    return null;
-  }
-
-  const program = gl.createProgram();
-  if (!program) {
-    gl.deleteShader(vert);
-    gl.deleteShader(frag);
-    return null;
-  }
-  gl.attachShader(program, vert);
-  gl.attachShader(program, frag);
-  gl.linkProgram(program);
-  gl.deleteShader(vert);
-  gl.deleteShader(frag);
-
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    gl.deleteProgram(program);
+  const quadProg = linkProgram(gl, PASS1_VERT, PASS1_FRAG);
+  const lensProg = linkProgram(gl, LENS_VERT, LENS_FRAG);
+  if (!quadProg || !lensProg) {
+    if (quadProg) gl.deleteProgram(quadProg);
+    if (lensProg) gl.deleteProgram(lensProg);
     return null;
   }
 
   const posBuf = gl.createBuffer();
-  const texture = gl.createTexture();
-  if (!posBuf || !texture) {
+  const atlasTex = gl.createTexture();
+  const drumTex = gl.createTexture();
+  const fbo = gl.createFramebuffer();
+  if (!posBuf || !atlasTex || !drumTex || !fbo) {
     if (posBuf) gl.deleteBuffer(posBuf);
-    if (texture) gl.deleteTexture(texture);
-    gl.deleteProgram(program);
+    if (atlasTex) gl.deleteTexture(atlasTex);
+    if (drumTex) gl.deleteTexture(drumTex);
+    if (fbo) gl.deleteFramebuffer(fbo);
+    gl.deleteProgram(quadProg);
+    gl.deleteProgram(lensProg);
     return null;
   }
 
@@ -181,27 +281,42 @@ function initGlResources(canvas: HTMLCanvasElement): GlLensResources | null {
     gl.STATIC_DRAW
   );
 
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  for (const tex of [atlasTex, drumTex]) {
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
 
   return {
     gl,
-    program,
-    texture,
+    quadProg,
+    lensProg,
     posBuf,
-    aPosLoc: gl.getAttribLocation(program, "a_pos"),
-    uTexLoc: gl.getUniformLocation(program, "u_tex"),
-    uAspectLoc: gl.getUniformLocation(program, "u_aspect"),
-    uBarrelXLoc: gl.getUniformLocation(program, "u_barrelX"),
-    uBarrelYLoc: gl.getUniformLocation(program, "u_barrelY"),
-    uZoomLoc: gl.getUniformLocation(program, "u_zoom"),
-    uTiltLoc: gl.getUniformLocation(program, "u_tilt"),
-    uPanLoc: gl.getUniformLocation(program, "u_pan"),
-    texWidth: 0,
-    texHeight: 0,
+    atlasTex,
+    drumTex,
+    fbo,
+    fboW: 0,
+    fboH: 0,
+    qPosLoc: gl.getAttribLocation(quadProg, "a_pos"),
+    qAtlasLoc: gl.getUniformLocation(quadProg, "u_atlas"),
+    qCenterYLoc: gl.getUniformLocation(quadProg, "u_centerY_ndc"),
+    qHalfSizeNdcLoc: gl.getUniformLocation(quadProg, "u_halfSize_ndc"),
+    qHalfHPxLoc: gl.getUniformLocation(quadProg, "u_halfH_px"),
+    qSinTiltLoc: gl.getUniformLocation(quadProg, "u_sinTilt"),
+    qFocalDistLoc: gl.getUniformLocation(quadProg, "u_focalDist"),
+    qUvRectLoc: gl.getUniformLocation(quadProg, "u_uvRect"),
+    qColorLoc: gl.getUniformLocation(quadProg, "u_color"),
+    qModeLoc: gl.getUniformLocation(quadProg, "u_mode"),
+    lPosLoc: gl.getAttribLocation(lensProg, "a_pos"),
+    lTexLoc: gl.getUniformLocation(lensProg, "u_tex"),
+    lAspectLoc: gl.getUniformLocation(lensProg, "u_aspect"),
+    lBarrelXLoc: gl.getUniformLocation(lensProg, "u_barrelX"),
+    lBarrelYLoc: gl.getUniformLocation(lensProg, "u_barrelY"),
+    lZoomLoc: gl.getUniformLocation(lensProg, "u_zoom"),
+    lTiltLoc: gl.getUniformLocation(lensProg, "u_tilt"),
+    lPanLoc: gl.getUniformLocation(lensProg, "u_pan"),
   };
 }
 
@@ -233,265 +348,197 @@ function mixHexToRgb(hex: string, fallback: [number, number, number]): [number, 
 }
 
 /**
- * Draws one word with crisp 3D rotateX perspective trapezoidal taper using horizontal strips
- * so neighboring cutouts exhibit Verci Fisheye's clean `/___\` & `\___/` spherical geometry.
+ * Bakes all words of the current lyric line (Plain + Ink) into ONE compact Canvas2D
+ * sprite atlas once per line change so 60/120fps frames do zero CPU text rasterization.
  */
-function drawPerspectiveWordRow(
-  targetCtx: CanvasRenderingContext2D,
-  scratchCanvas: HTMLCanvasElement,
+function buildLineWordAtlas(
+  atlasCanvas: HTMLCanvasElement,
+  words: TimedWord[],
+  baseFontSizePx: number,
   dprScale: number,
-  text: string,
-  fontPx: number,
-  fontWeight: number,
   fontFamily: string,
-  cx: number,
-  cy: number,
-  scaleX: number,
-  scaleY: number,
-  rotateXDeg: number,
-  cutoutStrength: number,
-  rowAlpha: number,
   colors: {
     textRgb: [number, number, number];
-    secondaryRgb: [number, number, number];
-    cutoutBg: string;
     cutoutInkRgb: [number, number, number];
-  },
-  isTopSlot: boolean
-) {
-  const sCtx = scratchCanvas.getContext("2d");
-  if (!sCtx) return;
+  }
+): AtlasWordEntry[] {
+  const ctx = atlasCanvas.getContext("2d");
+  if (!ctx || words.length === 0) return [];
 
-  targetCtx.save();
-  targetCtx.globalAlpha = rowAlpha;
+  const scale = Math.min(2, Math.max(1.25, dprScale));
+  const letterCtx = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
 
-  sCtx.setTransform(1, 0, 0, 1, 0, 0);
-  sCtx.font = `${fontWeight} ${fontPx.toFixed(2)}px ${fontFamily}`;
-  const letterCtx = sCtx as CanvasRenderingContext2D & { letterSpacing?: string };
-  if ("letterSpacing" in letterCtx) {
-    letterCtx.letterSpacing = "-0.032em";
+  interface RawMeasure {
+    text: string;
+    fontPx: number;
+    ascent: number;
+    descent: number;
+    stampW: number;
+    stampH: number;
+    boxW: number;
+    boxH: number;
+    boxCenterOffsetY: number;
+    shadowMargin: number;
+    padTop: number;
   }
 
-  const metrics = sCtx.measureText(text);
-  const ascent =
-    metrics.actualBoundingBoxAscent > 0
-      ? metrics.actualBoundingBoxAscent
-      : fontPx * 0.72;
-  const descent =
-    metrics.actualBoundingBoxDescent > 0
-      ? metrics.actualBoundingBoxDescent
-      : fontPx * 0.16;
-  const glyphH = ascent + descent;
+  const measured: RawMeasure[] = [];
+  for (const w of words) {
+    const fontPx = Math.max(12, baseFontSizePx * glyphLengthAttenuation(w.text));
+    ctx.font = `700 ${fontPx.toFixed(2)}px ${fontFamily}`;
+    if ("letterSpacing" in letterCtx) {
+      letterCtx.letterSpacing = "-0.032em";
+    }
+    const m = ctx.measureText(w.text);
+    const ascent = m.actualBoundingBoxAscent > 0 ? m.actualBoundingBoxAscent : fontPx * 0.72;
+    const descent = m.actualBoundingBoxDescent > 0 ? m.actualBoundingBoxDescent : fontPx * 0.16;
+    const glyphH = ascent + descent;
+    const padX = fontPx * 0.11;
+    const padTop = fontPx * 0.055;
+    const padBottom = fontPx * 0.065;
+    const shadowMargin = Math.ceil(fontPx * 0.24);
 
-  const padX = fontPx * 0.11;
-  const padTop = fontPx * 0.055;
-  const padBottom = fontPx * 0.065;
-  const shadowMargin = Math.ceil(fontPx * 0.28);
+    const boxW = m.width + padX * 2;
+    const boxH = glyphH + padTop + padBottom;
+    const stampW = Math.ceil(boxW + shadowMargin * 2);
+    const stampH = Math.ceil(boxH + shadowMargin * 2);
+    // Box center coincides cleanly with stamp center (shadowMargin symmetric top/bottom)
+    const boxCenterOffsetY = 0;
 
-  const boxW = metrics.width + padX * 2;
-  const boxH = glyphH + padTop + padBottom;
-  const cssStampW = Math.ceil(boxW + shadowMargin * 2);
-  const cssStampH = Math.ceil(boxH + shadowMargin * 2);
-  const stampScale = Math.min(2.6, Math.max(1.5, dprScale));
-  const pixW = Math.max(16, Math.ceil(cssStampW * stampScale));
-  const pixH = Math.max(16, Math.ceil(cssStampH * stampScale));
-
-  if (scratchCanvas.width !== pixW || scratchCanvas.height !== pixH) {
-    scratchCanvas.width = pixW;
-    scratchCanvas.height = pixH;
+    measured.push({
+      text: w.text,
+      fontPx,
+      ascent,
+      descent,
+      stampW,
+      stampH,
+      boxW,
+      boxH,
+      boxCenterOffsetY,
+      shadowMargin,
+      padTop,
+    });
   }
 
-  sCtx.setTransform(stampScale, 0, 0, stampScale, 0, 0);
-  sCtx.clearRect(0, 0, cssStampW, cssStampH);
-  sCtx.textAlign = "center";
-  sCtx.textBaseline = "alphabetic";
-  sCtx.font = `${fontWeight} ${fontPx.toFixed(2)}px ${fontFamily}`;
-  if ("letterSpacing" in letterCtx) {
-    letterCtx.letterSpacing = "-0.032em";
+  const maxAtlasW = 2048;
+  const padPix = 4;
+  let curX = padPix;
+  let curY = padPix;
+  let rowH = 0;
+
+  interface Placement {
+    m: RawMeasure;
+    px1: number;
+    py1: number;
+    px2: number;
+    py2: number;
+    pw: number;
+    ph: number;
   }
 
-  const centerX = cssStampW * 0.5;
-  const boxTop = shadowMargin;
-  const baselineY = boxTop + padTop + ascent;
+  const placements: Placement[] = [];
+  for (const m of measured) {
+    const pw = Math.ceil(m.stampW * scale);
+    const ph = Math.ceil(m.stampH * scale);
+    // Reserve two side-by-side slots (Plain | Ink) on the same shelf if they fit
+    const pairW = pw * 2 + padPix;
+    if (pairW <= maxAtlasW - padPix * 2) {
+      if (curX + pairW + padPix > maxAtlasW) {
+        curX = padPix;
+        curY += rowH + padPix;
+        rowH = 0;
+      }
+      placements.push({ m, px1: curX, py1: curY, px2: curX + pw + padPix, py2: curY, pw, ph });
+      curX += pairW + padPix;
+      rowH = Math.max(rowH, ph);
+    } else {
+      if (curX + pw + padPix > maxAtlasW) {
+        curX = padPix;
+        curY += rowH + padPix;
+        rowH = 0;
+      }
+      const px1 = curX;
+      const py1 = curY;
+      curY += ph + padPix;
+      curX = padPix;
+      rowH = 0;
+      const px2 = curX;
+      const py2 = curY;
+      curY += ph + padPix;
+      placements.push({ m, px1, py1, px2, py2, pw, ph });
+    }
+  }
 
-  const isCutoutCrisp = cutoutStrength > 0.46;
-  const boxAlpha = isCutoutCrisp ? Math.min(1, (cutoutStrength - 0.46) / 0.28) : 0;
-
-  const baseRgb = isTopSlot ? colors.secondaryRgb : colors.textRgb;
-  const inkBlend = isCutoutCrisp ? Math.min(1, (cutoutStrength - 0.46) / 0.22) : 0;
-  const r = Math.round(baseRgb[0] + (colors.cutoutInkRgb[0] - baseRgb[0]) * inkBlend);
-  const g = Math.round(baseRgb[1] + (colors.cutoutInkRgb[1] - baseRgb[1]) * inkBlend);
-  const b = Math.round(baseRgb[2] + (colors.cutoutInkRgb[2] - baseRgb[2]) * inkBlend);
-
-  if (inkBlend < 0.3) {
-    sCtx.shadowColor = "rgba(0, 0, 0, 0.34)";
-    sCtx.shadowBlur = Math.max(4, fontPx * 0.2);
-    sCtx.shadowOffsetX = 0;
-    sCtx.shadowOffsetY = Math.max(2, fontPx * 0.05);
+  const atlasW = maxAtlasW;
+  const atlasH = Math.min(2048, Math.max(64, curY + rowH + padPix));
+  if (atlasCanvas.width !== atlasW || atlasCanvas.height !== atlasH) {
+    atlasCanvas.width = atlasW;
+    atlasCanvas.height = atlasH;
   } else {
-    sCtx.shadowColor = "transparent";
-    sCtx.shadowBlur = 0;
-  }
-  sCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-  sCtx.fillText(text, centerX, baselineY);
-
-  const absAngle = Math.abs(rotateXDeg);
-  const totalOutH = cssStampH * scaleY;
-  const sinTilt = Math.sin((rotateXDeg * Math.PI) / 180);
-  const focalDist = Math.max(120, cssStampH * 1.45);
-
-  // Draw white cutout card as a razor-smooth anti-aliased vector quad (no strip staircases!)
-  if (boxAlpha > 0.02) {
-    const boxTopInOut = (boxTop - cssStampH * 0.5) * scaleY;
-    const boxBotInOut = (boxTop + boxH - cssStampH * 0.5) * scaleY;
-    const pTop =
-      absAngle < 3 ? 1 : focalDist / Math.max(36, focalDist - boxTopInOut * sinTilt);
-    const pBot =
-      absAngle < 3 ? 1 : focalDist / Math.max(36, focalDist - boxBotInOut * sinTilt);
-
-    const halfTopW = boxW * 0.5 * scaleX * pTop;
-    const halfBotW = boxW * 0.5 * scaleX * pBot;
-
-    targetCtx.save();
-    targetCtx.globalAlpha = rowAlpha * boxAlpha;
-    targetCtx.shadowColor = "rgba(0, 0, 0, 0.36)";
-    targetCtx.shadowBlur = Math.max(6, fontPx * 0.18 * scaleY);
-    targetCtx.shadowOffsetX = 0;
-    targetCtx.shadowOffsetY = Math.max(2, fontPx * 0.05 * scaleY);
-    targetCtx.fillStyle = colors.cutoutBg;
-    targetCtx.beginPath();
-    targetCtx.moveTo(cx - halfTopW, cy + boxTopInOut);
-    targetCtx.lineTo(cx + halfTopW, cy + boxTopInOut);
-    targetCtx.lineTo(cx + halfBotW, cy + boxBotInOut);
-    targetCtx.lineTo(cx - halfBotW, cy + boxBotInOut);
-    targetCtx.closePath();
-    targetCtx.fill();
-    targetCtx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, atlasW, atlasH);
   }
 
-  // Project transparent text with dense strips for smooth optical glyph taper
-  if (absAngle < 3) {
-    const drawW = cssStampW * scaleX;
-    const drawH = cssStampH * scaleY;
-    targetCtx.drawImage(
-      scratchCanvas,
-      0,
-      0,
-      pixW,
-      pixH,
-      cx - drawW * 0.5,
-      cy - drawH * 0.5,
-      drawW,
-      drawH
-    );
-    targetCtx.restore();
-    return;
+  const entries: AtlasWordEntry[] = [];
+  for (const pl of placements) {
+    const { m, px1, py1, px2, py2, pw, ph } = pl;
+    const baselineY = m.shadowMargin + m.padTop + m.ascent;
+    const centerX = m.stampW * 0.5;
+
+    // Draw Plain sprite (light glyph + soft drop shadow)
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, px1, py1);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `700 ${m.fontPx.toFixed(2)}px ${fontFamily}`;
+    if ("letterSpacing" in letterCtx) {
+      letterCtx.letterSpacing = "-0.032em";
+    }
+    ctx.shadowColor = "rgba(0, 0, 0, 0.36)";
+    ctx.shadowBlur = Math.max(4, m.fontPx * 0.2);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(2, m.fontPx * 0.05);
+    ctx.fillStyle = `rgb(${colors.textRgb[0]}, ${colors.textRgb[1]}, ${colors.textRgb[2]})`;
+    ctx.fillText(m.text, centerX, baselineY);
+    ctx.restore();
+
+    // Draw Ink sprite (dark crisp glyph for white cutout box, no shadow)
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, px2, py2);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `800 ${m.fontPx.toFixed(2)}px ${fontFamily}`;
+    if ("letterSpacing" in letterCtx) {
+      letterCtx.letterSpacing = "-0.032em";
+    }
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = `rgb(${colors.cutoutInkRgb[0]}, ${colors.cutoutInkRgb[1]}, ${colors.cutoutInkRgb[2]})`;
+    ctx.fillText(m.text, centerX, baselineY);
+    ctx.restore();
+
+    entries.push({
+      text: m.text,
+      fontSizePx: m.fontPx,
+      stampW: m.stampW,
+      stampH: m.stampH,
+      boxW: m.boxW,
+      boxH: m.boxH,
+      boxCenterOffsetY: m.boxCenterOffsetY,
+      uvPlain: [px1 / atlasW, py1 / atlasH, (px1 + pw) / atlasW, (py1 + ph) / atlasH],
+      uvInk: [px2 / atlasW, py2 / atlasH, (px2 + pw) / atlasW, (py2 + ph) / atlasH],
+    });
   }
 
-  const strips = 24;
-  for (let k = 0; k < strips; k++) {
-    const t0 = k / strips;
-    const t1 = (k + 1) / strips;
-    const tMid = (t0 + t1) * 0.5 - 0.5;
-    const localY = tMid * totalOutH;
-    const zDepth = localY * sinTilt;
-    const pScale = focalDist / Math.max(36, focalDist - zDepth);
-
-    const syPix = Math.floor(t0 * pixH);
-    const shPix = Math.max(1, Math.ceil((t1 - t0) * pixH));
-    const dstW = cssStampW * scaleX * pScale;
-    const dstH = totalOutH / strips + 0.5;
-    const dstX = cx - dstW * 0.5;
-    const dstY = cy + (t0 - 0.5) * totalOutH;
-
-    targetCtx.drawImage(
-      scratchCanvas,
-      0,
-      syPix,
-      pixW,
-      shPix,
-      dstX,
-      dstY,
-      dstW,
-      dstH
-    );
-  }
-
-  targetCtx.restore();
-}
-
-function drawDrumScene(
-  ctx: CanvasRenderingContext2D,
-  wordScratch: HTMLCanvasElement,
-  layout: GlyphDrumLayout,
-  cssW: number,
-  cssH: number,
-  dprScale: number,
-  fontFamily: string,
-  colors: {
-    textRgb: [number, number, number];
-    secondaryRgb: [number, number, number];
-    cutoutBg: string;
-    cutoutInkRgb: [number, number, number];
-  },
-  layerAlpha: number
-) {
-  ctx.setTransform(dprScale, 0, 0, dprScale, 0, 0);
-  ctx.clearRect(0, 0, cssW, cssH);
-
-  if (layout.rows.length === 0 || layerAlpha <= 0.01) {
-    return;
-  }
-
-  const cx = cssW * 0.5;
-  const cy = cssH * 0.5;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(
-    0,
-    cy + layout.clipTopPx,
-    cssW,
-    Math.max(10, layout.clipBottomPx - layout.clipTopPx)
-  );
-  ctx.clip();
-
-  const ordered = [...layout.rows].sort(
-    (a, b) => Math.abs(b.delta) - Math.abs(a.delta)
-  );
-
-  for (const row of ordered) {
-    const rowAlpha = row.opacity * layerAlpha;
-    if (rowAlpha <= 0.01) continue;
-    drawPerspectiveWordRow(
-      ctx,
-      wordScratch,
-      dprScale,
-      row.text,
-      Math.max(12, row.fontSizePx),
-      row.fontWeight,
-      fontFamily,
-      cx,
-      cy + row.yPx,
-      row.scaleX,
-      row.scaleY,
-      row.rotateXDeg,
-      row.cutoutStrength,
-      rowAlpha,
-      colors,
-      row.delta < -0.35
-    );
-  }
-
-  ctx.restore();
+  return entries;
 }
 
 /**
- * Optical Fisheye 3-word spherical drum for Glyph (`id: "visual"`).
- * Renders a supersampled iconless 3-word drum with 3D perspective taper into Canvas2D
- * and projects it through a premultiplied WebGL optical barrel-lens shader matching Verci Fisheye.
+ * High-performance GPU-FBO Optical Fisheye Drum for Glyph (`id: "visual"`).
+ * Bakes per-line word sprites once on line entry, renders the 3-word 3D perspective
+ * stack completely on GPU (Pass 1 FBO), and applies the optical barrel-lens warp (Pass 2).
  */
-export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
+const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
   doc,
   positionMs,
   preferences,
@@ -506,15 +553,19 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drumCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const wordScratchRef = useRef<HTMLCanvasElement | null>(null);
-  const glResRef = useRef<GlLensResources | null>(null);
+  const atlasCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glResRef = useRef<GlFboResources | null>(null);
 
   const pllRef = useRef<PlaybackClockPll>({
     smoothedPosMs: positionMs,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
     lastTrackKey: doc.trackKey,
   });
+
+  const atlasStateRef = useRef<{
+    sig: string;
+    entries: AtlasWordEntry[];
+  }>({ sig: "", entries: [] });
 
   const motionStateRef = useRef<{
     lineKey: string;
@@ -523,7 +574,6 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     scrollTo: number;
     scrollStartPerf: number;
     lineEnterPerf: number;
-    lastUploadSig: string;
   }>({
     lineKey: "",
     scrollPos: 0,
@@ -531,10 +581,9 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     scrollTo: 0,
     scrollStartPerf: 0,
     lineEnterPerf: 0,
-    lastUploadSig: "",
   });
 
-  const sizeRef = useRef({ cssW: 640, cssH: 320, dprScale: 2 });
+  const sizeRef = useRef({ cssW: 640, cssH: 320, dprScale: 1.5 });
 
   const fontFamily = useMemo(
     () => resolveFontFamily(preferences.lyricFont),
@@ -545,23 +594,18 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     const textHex = preferences.matchAlbumCover
       ? "#f2e9ef"
       : preferences.lyricTextColor || "#f2e9ef";
-    const secondaryHex = preferences.matchAlbumCover
-      ? "#dfd0da"
-      : preferences.lyricSecondaryColor || "#dfd0da";
     const cutoutBg = preferences.matchAlbumCover
       ? "#ffffff"
       : preferences.lyricHighlightColor || "#ffffff";
 
     return {
       textRgb: mixHexToRgb(textHex, [242, 233, 239]),
-      secondaryRgb: mixHexToRgb(secondaryHex, [223, 208, 218]),
-      cutoutBg,
+      cutoutRgb: mixHexToRgb(cutoutBg, [255, 255, 255]),
       cutoutInkRgb: [9, 13, 20] as [number, number, number],
     };
   }, [
     preferences.matchAlbumCover,
     preferences.lyricTextColor,
-    preferences.lyricSecondaryColor,
     preferences.lyricHighlightColor,
   ]);
 
@@ -601,16 +645,13 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     const container = containerRef.current;
     if (!glCanvas || !container) return;
 
-    if (!drumCanvasRef.current) {
-      drumCanvasRef.current = document.createElement("canvas");
-    }
-    if (!wordScratchRef.current) {
-      wordScratchRef.current = document.createElement("canvas");
+    if (!atlasCanvasRef.current) {
+      atlasCanvasRef.current = document.createElement("canvas");
     }
 
     const setupGl = () => {
-      glResRef.current = initGlResources(glCanvas);
-      motionStateRef.current.lastUploadSig = "";
+      glResRef.current = initGlFboResources(glCanvas);
+      atlasStateRef.current.sig = "";
     };
     setupGl();
 
@@ -629,21 +670,15 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
       const cssW = Math.max(120, Math.round(rect.width || 640));
       const cssH = Math.max(90, Math.round(rect.height || 320));
       const rawDpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-      const dprScale = Math.min(3, Math.max(1.5, rawDpr * 1.45));
-      const pixW = Math.min(1800, Math.max(180, Math.round(cssW * dprScale)));
-      const pixH = Math.min(1100, Math.max(135, Math.round(cssH * dprScale)));
+      const dprScale = Math.min(2, Math.max(1.25, rawDpr));
+      const pixW = Math.min(1440, Math.max(180, Math.round(cssW * dprScale)));
+      const pixH = Math.min(900, Math.max(135, Math.round(cssH * dprScale)));
 
       sizeRef.current = { cssW, cssH, dprScale: pixW / cssW };
 
       if (glCanvas.width !== pixW || glCanvas.height !== pixH) {
         glCanvas.width = pixW;
         glCanvas.height = pixH;
-      }
-      const drum = drumCanvasRef.current;
-      if (drum && (drum.width !== pixW || drum.height !== pixH)) {
-        drum.width = pixW;
-        drum.height = pixH;
-        motionStateRef.current.lastUploadSig = "";
       }
     };
 
@@ -660,10 +695,13 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
       glCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
       const res = glResRef.current;
       if (res) {
-        const { gl, program, texture, posBuf } = res;
-        gl.deleteTexture(texture);
+        const { gl, quadProg, lensProg, posBuf, atlasTex, drumTex, fbo } = res;
+        gl.deleteFramebuffer(fbo);
+        gl.deleteTexture(atlasTex);
+        gl.deleteTexture(drumTex);
         gl.deleteBuffer(posBuf);
-        gl.deleteProgram(program);
+        gl.deleteProgram(quadProg);
+        gl.deleteProgram(lensProg);
         glResRef.current = null;
       }
     };
@@ -671,17 +709,44 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
 
   const renderSingleFrame = (nowPerf: number, renderPosMs: number, lensTime: number) => {
     const p = propsRef.current;
-    const drumCanvas = drumCanvasRef.current;
-    const wordScratch = wordScratchRef.current;
     const glCanvas = glCanvasRef.current;
-    if (!drumCanvas || !wordScratch || !glCanvas) return;
+    const atlasCanvas = atlasCanvasRef.current;
+    const res = glResRef.current;
+    if (!glCanvas || !atlasCanvas || !res) return;
 
-    const drumCtx = drumCanvas.getContext("2d");
-    if (!drumCtx) return;
+    const { gl } = res;
+    const pixW = glCanvas.width;
+    const pixH = glCanvas.height;
+    const { cssW, cssH, dprScale } = sizeRef.current;
+
+    // Ensure FBO drumTexture matches canvas size cleanly
+    if (res.fboW !== pixW || res.fboH !== pixH) {
+      res.fboW = pixW;
+      res.fboH = pixH;
+      gl.bindTexture(gl.TEXTURE_2D, res.drumTex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        pixW,
+        pixH,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null
+      );
+      gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        res.drumTex,
+        0
+      );
+    }
 
     const snap = extractFrameSnapshot(p.doc, renderPosMs);
     const ms = motionStateRef.current;
-    const { cssW, cssH, dprScale } = sizeRef.current;
 
     if (snap.lineKey !== ms.lineKey) {
       ms.lineKey = snap.lineKey;
@@ -734,90 +799,172 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
       p.reducedMotion
     );
 
-    const leadBucket =
-      snap.activeWordIndex === 0 && snap.activeWordElapsedMs < 230
-        ? Math.round(snap.activeWordElapsedMs / 8)
-        : 999;
-
-    const uploadSig = [
-      cssW,
-      cssH,
+    // Rebuild & upload line atlas ONLY when the lyric line or styling actually changes (~3.4s)
+    const atlasSig = [
       snap.lineKey,
-      snap.hidden ? 1 : 0,
-      ms.scrollPos.toFixed(3),
-      leadBucket,
-      layerAlpha.toFixed(2),
+      Math.round(layout.fontSizePx),
+      dprScale.toFixed(2),
       p.fontFamily,
-      p.colors.cutoutBg,
       p.colors.textRgb.join(","),
-      sizeScale.toFixed(2),
     ].join("|");
 
-    const needsUpload = uploadSig !== ms.lastUploadSig;
-    if (needsUpload) {
-      ms.lastUploadSig = uploadSig;
-      if (snap.hidden) {
-        drumCtx.setTransform(1, 0, 0, 1, 0, 0);
-        drumCtx.clearRect(0, 0, drumCanvas.width, drumCanvas.height);
-      } else {
-        drawDrumScene(
-          drumCtx,
-          wordScratch,
-          layout,
-          cssW,
-          cssH,
-          dprScale,
-          p.fontFamily,
-          p.colors,
-          layerAlpha
-        );
-      }
+    if (atlasSig !== atlasStateRef.current.sig && !snap.hidden) {
+      atlasStateRef.current.sig = atlasSig;
+      atlasStateRef.current.entries = buildLineWordAtlas(
+        atlasCanvas,
+        snap.words,
+        layout.fontSizePx,
+        dprScale,
+        p.fontFamily,
+        p.colors
+      );
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.atlasTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        atlasCanvas
+      );
     }
 
-    const res = glResRef.current;
-    if (!res) {
-      const c2d = glCanvas.getContext("2d");
-      if (c2d) {
-        c2d.setTransform(1, 0, 0, 1, 0, 0);
-        c2d.clearRect(0, 0, glCanvas.width, glCanvas.height);
-        c2d.drawImage(drumCanvas, 0, 0, glCanvas.width, glCanvas.height);
+    // === PASS 1: Render 3-word perspective drum to GPU FBO ===
+    gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo);
+    gl.viewport(0, 0, pixW, pixH);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    if (!snap.hidden && layout.rows.length > 0 && layerAlpha > 0.01) {
+      const yTopPix = Math.max(
+        0,
+        Math.min(pixH, Math.round((0.5 - layout.clipTopPx / cssH) * pixH))
+      );
+      const yBotPix = Math.max(
+        0,
+        Math.min(pixH, Math.round((0.5 - layout.clipBottomPx / cssH) * pixH))
+      );
+      const clipH = Math.max(2, yTopPix - yBotPix);
+
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, yBotPix, pixW, clipH);
+
+      gl.useProgram(res.quadProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, res.posBuf);
+      gl.enableVertexAttribArray(res.qPosLoc);
+      gl.vertexAttribPointer(res.qPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.atlasTex);
+      gl.uniform1i(res.qAtlasLoc, 0);
+
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+      const ordered = [...layout.rows].sort(
+        (a, b) => Math.abs(b.delta) - Math.abs(a.delta)
+      );
+
+      for (const row of ordered) {
+        const entry = atlasStateRef.current.entries[row.index];
+        if (!entry) continue;
+        const rowAlpha = row.opacity * layerAlpha;
+        if (rowAlpha <= 0.01) continue;
+
+        const absAngle = Math.abs(row.rotateXDeg);
+        const sinTilt = absAngle < 3 ? 0 : Math.sin((row.rotateXDeg * Math.PI) / 180);
+        const focalDist = Math.max(120, entry.stampH * 1.45);
+        const centerY_ndc = (-row.yPx) / (cssH * 0.5);
+
+        const isCutoutCrisp = row.cutoutStrength > 0.46;
+        const boxAlpha = isCutoutCrisp
+          ? Math.min(1, (row.cutoutStrength - 0.46) / 0.28)
+          : 0;
+        const inkBlend = isCutoutCrisp
+          ? Math.min(1, (row.cutoutStrength - 0.46) / 0.22)
+          : 0;
+
+        // 1. Cutout drop shadow + solid white trapezoid quad
+        if (boxAlpha > 0.02) {
+          const boxHalfW_ndc = (entry.boxW * 0.5 * row.scaleX) / (cssW * 0.5);
+          const boxHalfH_px = entry.boxH * 0.5 * row.scaleY;
+          const boxHalfH_ndc = boxHalfH_px / (cssH * 0.5);
+          const boxAlphaTotal = rowAlpha * boxAlpha;
+
+          // Soft GPU drop shadow quad behind card
+          const shadowPadX = (entry.fontSizePx * 0.24 * row.scaleX) / (cssW * 0.5);
+          const shadowPadY_px = entry.fontSizePx * 0.22 * row.scaleY;
+          const shadowOffsetY_ndc =
+            -(entry.fontSizePx * 0.05 * row.scaleY) / (cssH * 0.5);
+          gl.uniform1i(res.qModeLoc, 1);
+          gl.uniform1f(res.qCenterYLoc, centerY_ndc + shadowOffsetY_ndc);
+          gl.uniform2f(
+            res.qHalfSizeNdcLoc,
+            boxHalfW_ndc + shadowPadX,
+            (boxHalfH_px + shadowPadY_px) / (cssH * 0.5)
+          );
+          gl.uniform1f(res.qHalfHPxLoc, boxHalfH_px + shadowPadY_px);
+          gl.uniform1f(res.qSinTiltLoc, sinTilt);
+          gl.uniform1f(res.qFocalDistLoc, focalDist);
+          gl.uniform4f(res.qUvRectLoc, 0, 0, 1, 1);
+          gl.uniform4f(res.qColorLoc, 0, 0, 0, boxAlphaTotal * 0.36);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          // Crisp solid white cutout box
+          const cr = (p.colors.cutoutRgb[0] / 255) * boxAlphaTotal;
+          const cg = (p.colors.cutoutRgb[1] / 255) * boxAlphaTotal;
+          const cb = (p.colors.cutoutRgb[2] / 255) * boxAlphaTotal;
+          gl.uniform1i(res.qModeLoc, 0);
+          gl.uniform1f(res.qCenterYLoc, centerY_ndc);
+          gl.uniform2f(res.qHalfSizeNdcLoc, boxHalfW_ndc, boxHalfH_ndc);
+          gl.uniform1f(res.qHalfHPxLoc, boxHalfH_px);
+          gl.uniform1f(res.qSinTiltLoc, sinTilt);
+          gl.uniform1f(res.qFocalDistLoc, focalDist);
+          gl.uniform4f(res.qColorLoc, cr, cg, cb, boxAlphaTotal);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        // 2. Cached glyph sprite(s)
+        const stampHalfW_ndc = (entry.stampW * 0.5 * row.scaleX) / (cssW * 0.5);
+        const stampHalfH_px = entry.stampH * 0.5 * row.scaleY;
+        const stampHalfH_ndc = stampHalfH_px / (cssH * 0.5);
+
+        gl.uniform1i(res.qModeLoc, 2);
+        gl.uniform1f(res.qCenterYLoc, centerY_ndc);
+        gl.uniform2f(res.qHalfSizeNdcLoc, stampHalfW_ndc, stampHalfH_ndc);
+        gl.uniform1f(res.qHalfHPxLoc, stampHalfH_px);
+        gl.uniform1f(res.qSinTiltLoc, sinTilt);
+        gl.uniform1f(res.qFocalDistLoc, focalDist);
+
+        if (inkBlend < 0.99) {
+          const plainA = rowAlpha * (1 - inkBlend);
+          gl.uniform4f(res.qUvRectLoc, ...entry.uvPlain);
+          gl.uniform4f(res.qColorLoc, 1, 1, 1, plainA);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+        if (inkBlend > 0.01) {
+          const inkA = rowAlpha * inkBlend;
+          gl.uniform4f(res.qUvRectLoc, ...entry.uvInk);
+          gl.uniform4f(res.qColorLoc, 1, 1, 1, inkA);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
       }
-      return;
+
+      gl.disable(gl.SCISSOR_TEST);
     }
 
-    const { gl } = res;
-    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-    gl.useProgram(res.program);
+    // === PASS 2: Project GPU FBO texture through Optical Fisheye Barrel Lens ===
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, pixW, pixH);
+    gl.useProgram(res.lensProg);
 
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, res.texture);
-
-    if (needsUpload) {
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
-      if (res.texWidth !== drumCanvas.width || res.texHeight !== drumCanvas.height) {
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RGBA,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          drumCanvas
-        );
-        res.texWidth = drumCanvas.width;
-        res.texHeight = drumCanvas.height;
-      } else {
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          drumCanvas
-        );
-      }
-    }
+    gl.bindTexture(gl.TEXTURE_2D, res.drumTex);
 
     const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
     const pulse =
@@ -831,17 +978,17 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
       p.mode
     );
 
-    gl.uniform1i(res.uTexLoc, 0);
-    gl.uniform1f(res.uAspectLoc, cssW / Math.max(1, cssH));
-    gl.uniform1f(res.uBarrelXLoc, lens.barrelX);
-    gl.uniform1f(res.uBarrelYLoc, lens.barrelY);
-    gl.uniform1f(res.uZoomLoc, lens.zoom);
-    gl.uniform1f(res.uTiltLoc, lens.tiltRad);
-    gl.uniform2f(res.uPanLoc, lens.panX, lens.panY);
+    gl.uniform1i(res.lTexLoc, 0);
+    gl.uniform1f(res.lAspectLoc, cssW / Math.max(1, cssH));
+    gl.uniform1f(res.lBarrelXLoc, lens.barrelX);
+    gl.uniform1f(res.lBarrelYLoc, lens.barrelY);
+    gl.uniform1f(res.lZoomLoc, lens.zoom);
+    gl.uniform1f(res.lTiltLoc, lens.tiltRad);
+    gl.uniform2f(res.lPanLoc, lens.panX, lens.panY);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, res.posBuf);
-    gl.enableVertexAttribArray(res.aPosLoc);
-    gl.vertexAttribPointer(res.aPosLoc, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(res.lPosLoc);
+    gl.vertexAttribPointer(res.lPosLoc, 2, gl.FLOAT, false, 0, 0);
 
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
@@ -907,15 +1054,10 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     };
   }, [mode, reducedMotion]);
 
-  const initialFrame = useMemo(
-    () => extractFrameSnapshot(doc, positionMs),
-    [doc, positionMs]
-  );
-
   return (
     <div
       ref={containerRef}
-      aria-label={initialFrame.lineText}
+      aria-label={doc.lines[0]?.text ?? "Glyph"}
       className={`lyric-stage glyph-drum-stage mode-${mode} ${
         reducedMotion ? "is-reduced-motion" : ""
       }`}
@@ -924,3 +1066,5 @@ export const GlyphDrumStage: React.FC<GlyphDrumStageProps> = ({
     </div>
   );
 };
+
+export const GlyphDrumStage = React.memo(GlyphDrumStageInner);
