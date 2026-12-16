@@ -64,6 +64,7 @@ interface GlFboResources {
   lensProg: WebGLProgram;
   posBuf: WebGLBuffer;
   atlasTex: WebGLTexture;
+  prevAtlasTex: WebGLTexture;
   drumTex: WebGLTexture;
   fbo: WebGLFramebuffer;
   fboW: number;
@@ -262,11 +263,13 @@ function initGlFboResources(canvas: HTMLCanvasElement): GlFboResources | null {
 
   const posBuf = gl.createBuffer();
   const atlasTex = gl.createTexture();
+  const prevAtlasTex = gl.createTexture();
   const drumTex = gl.createTexture();
   const fbo = gl.createFramebuffer();
-  if (!posBuf || !atlasTex || !drumTex || !fbo) {
+  if (!posBuf || !atlasTex || !prevAtlasTex || !drumTex || !fbo) {
     if (posBuf) gl.deleteBuffer(posBuf);
     if (atlasTex) gl.deleteTexture(atlasTex);
+    if (prevAtlasTex) gl.deleteTexture(prevAtlasTex);
     if (drumTex) gl.deleteTexture(drumTex);
     if (fbo) gl.deleteFramebuffer(fbo);
     gl.deleteProgram(quadProg);
@@ -281,7 +284,7 @@ function initGlFboResources(canvas: HTMLCanvasElement): GlFboResources | null {
     gl.STATIC_DRAW
   );
 
-  for (const tex of [atlasTex, drumTex]) {
+  for (const tex of [atlasTex, prevAtlasTex, drumTex]) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -295,6 +298,7 @@ function initGlFboResources(canvas: HTMLCanvasElement): GlFboResources | null {
     lensProg,
     posBuf,
     atlasTex,
+    prevAtlasTex,
     drumTex,
     fbo,
     fboW: 0,
@@ -365,7 +369,7 @@ function buildLineWordAtlas(
   const ctx = atlasCanvas.getContext("2d");
   if (!ctx || words.length === 0) return [];
 
-  const scale = Math.min(2, Math.max(1.25, dprScale));
+  const scale = Math.min(2.25, Math.max(1.4, dprScale * 1.15));
   const letterCtx = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
 
   interface RawMeasure {
@@ -570,17 +574,36 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
   const motionStateRef = useRef<{
     lineKey: string;
     scrollPos: number;
-    scrollFrom: number;
-    scrollTo: number;
-    scrollStartPerf: number;
+    scrollVel: number;
+    scrollTarget: number;
     lineEnterPerf: number;
+    lastFramePerf: number;
+    smoothedBeat: number;
+    prevWords: TimedWord[];
+    prevActiveIdx: number;
+    prevElapsedMs: number;
+    prevHidden: boolean;
+    exiting: {
+      startPerf: number;
+      scrollPos: number;
+      words: TimedWord[];
+      activeIdx: number;
+      elapsedMs: number;
+      entries: AtlasWordEntry[];
+    } | null;
   }>({
     lineKey: "",
     scrollPos: 0,
-    scrollFrom: 0,
-    scrollTo: 0,
-    scrollStartPerf: 0,
+    scrollVel: 0,
+    scrollTarget: 0,
     lineEnterPerf: 0,
+    lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
+    smoothedBeat: 0,
+    prevWords: [],
+    prevActiveIdx: 0,
+    prevElapsedMs: 0,
+    prevHidden: true,
+    exiting: null,
   });
 
   const sizeRef = useRef({ cssW: 640, cssH: 320, dprScale: 1.5 });
@@ -695,9 +718,10 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       glCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
       const res = glResRef.current;
       if (res) {
-        const { gl, quadProg, lensProg, posBuf, atlasTex, drumTex, fbo } = res;
+        const { gl, quadProg, lensProg, posBuf, atlasTex, prevAtlasTex, drumTex, fbo } = res;
         gl.deleteFramebuffer(fbo);
         gl.deleteTexture(atlasTex);
+        gl.deleteTexture(prevAtlasTex);
         gl.deleteTexture(drumTex);
         gl.deleteBuffer(posBuf);
         gl.deleteProgram(quadProg);
@@ -748,41 +772,87 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     const snap = extractFrameSnapshot(p.doc, renderPosMs);
     const ms = motionStateRef.current;
 
+    const dt =
+      ms.lastFramePerf > 0
+        ? Math.min(0.033, Math.max(0.001, (nowPerf - ms.lastFramePerf) / 1000))
+        : 1 / 60;
+    ms.lastFramePerf = nowPerf;
+
     if (snap.lineKey !== ms.lineKey) {
+      const sameDoc =
+        ms.lineKey !== "" &&
+        ms.lineKey.split("::")[0] === snap.lineKey.split("::")[0];
+      if (
+        sameDoc &&
+        !ms.prevHidden &&
+        ms.prevWords.length > 0 &&
+        atlasStateRef.current.entries.length > 0 &&
+        !p.reducedMotion &&
+        p.mode !== "card"
+      ) {
+        // Swap textures in O(1) so outgoing line glides cleanly out while new line enters
+        const tmpTex = res.prevAtlasTex;
+        res.prevAtlasTex = res.atlasTex;
+        res.atlasTex = tmpTex;
+        ms.exiting = {
+          startPerf: nowPerf,
+          scrollPos: ms.scrollPos,
+          words: ms.prevWords,
+          activeIdx: ms.prevActiveIdx,
+          elapsedMs: ms.prevElapsedMs,
+          entries: atlasStateRef.current.entries,
+        };
+      } else {
+        ms.exiting = null;
+      }
+
       ms.lineKey = snap.lineKey;
       ms.scrollPos = snap.activeWordIndex;
-      ms.scrollFrom = snap.activeWordIndex;
-      ms.scrollTo = snap.activeWordIndex;
-      ms.scrollStartPerf = nowPerf;
+      ms.scrollVel = 0;
+      ms.scrollTarget = snap.activeWordIndex;
       ms.lineEnterPerf = nowPerf;
-    } else if (snap.activeWordIndex !== ms.scrollTo) {
+    } else if (snap.activeWordIndex !== ms.scrollTarget) {
       if (p.reducedMotion || p.mode === "card") {
         ms.scrollPos = snap.activeWordIndex;
-        ms.scrollFrom = snap.activeWordIndex;
-        ms.scrollTo = snap.activeWordIndex;
+        ms.scrollVel = 0;
+        ms.scrollTarget = snap.activeWordIndex;
       } else {
-        ms.scrollFrom = ms.scrollPos;
-        ms.scrollTo = snap.activeWordIndex;
-        ms.scrollStartPerf = nowPerf;
+        // Preserve instantaneous velocity for seamless multi-word rapid scrolling
+        ms.scrollTarget = snap.activeWordIndex;
       }
     }
 
-    const scrollDurMs = 190;
-    if (ms.scrollPos !== ms.scrollTo) {
-      const elapsed = Math.max(0, nowPerf - ms.scrollStartPerf);
-      const t = Math.min(1, elapsed / scrollDurMs);
-      const eased = 1 - Math.pow(1 - t, 3.2);
-      ms.scrollPos = ms.scrollFrom + (ms.scrollTo - ms.scrollFrom) * eased;
-      if (t >= 1) {
-        ms.scrollPos = ms.scrollTo;
+    // Critically damped spring (~zeta 0.92) for silky velocity-preserving word transitions
+    if (ms.scrollPos !== ms.scrollTarget || Math.abs(ms.scrollVel) > 0.005) {
+      const stiffness = 225;
+      const damping = 27.6;
+      const h = dt * 0.5;
+      for (let step = 0; step < 2; step++) {
+        const accel =
+          (ms.scrollTarget - ms.scrollPos) * stiffness - ms.scrollVel * damping;
+        ms.scrollVel += accel * h;
+        ms.scrollPos += ms.scrollVel * h;
+      }
+      if (
+        Math.abs(ms.scrollTarget - ms.scrollPos) < 0.0012 &&
+        Math.abs(ms.scrollVel) < 0.01
+      ) {
+        ms.scrollPos = ms.scrollTarget;
+        ms.scrollVel = 0;
       }
     }
+
+    ms.prevWords = snap.words;
+    ms.prevActiveIdx = snap.activeWordIndex;
+    ms.prevElapsedMs = snap.activeWordElapsedMs;
+    ms.prevHidden = snap.hidden;
 
     const enterElapsed =
       p.reducedMotion || p.mode === "card"
         ? 999
         : Math.max(0, nowPerf - ms.lineEnterPerf);
-    const layerAlpha = Math.min(1, enterElapsed / 95);
+    const enterT = Math.min(1, enterElapsed / 135);
+    const layerAlpha = enterT * enterT * (3 - 2 * enterT);
 
     const sizeScale =
       p.mode === "card" ? 0.58 : (p.preferences.lyricSizePercent || 100) / 100;
@@ -839,47 +909,35 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    if (!snap.hidden && layout.rows.length > 0 && layerAlpha > 0.01) {
-      const yTopPix = Math.max(
-        0,
-        Math.min(pixH, Math.round((0.5 - layout.clipTopPx / cssH) * pixH))
-      );
-      const yBotPix = Math.max(
-        0,
-        Math.min(pixH, Math.round((0.5 - layout.clipBottomPx / cssH) * pixH))
-      );
-      const clipH = Math.max(2, yTopPix - yBotPix);
-
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(0, yBotPix, pixW, clipH);
-
-      gl.useProgram(res.quadProg);
-      gl.bindBuffer(gl.ARRAY_BUFFER, res.posBuf);
-      gl.enableVertexAttribArray(res.qPosLoc);
-      gl.vertexAttribPointer(res.qPosLoc, 2, gl.FLOAT, false, 0, 0);
-
+    const drawDrumRows = (
+      rows: typeof layout.rows,
+      entries: AtlasWordEntry[],
+      tex: WebGLTexture,
+      alphaMul: number,
+      yOffsetPx: number,
+      scaleMul: number
+    ) => {
+      if (rows.length === 0 || alphaMul <= 0.01) return;
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, res.atlasTex);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(res.qAtlasLoc, 0);
 
-      gl.disable(gl.DEPTH_TEST);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-
-      const ordered = [...layout.rows].sort(
+      const ordered = [...rows].sort(
         (a, b) => Math.abs(b.delta) - Math.abs(a.delta)
       );
 
       for (const row of ordered) {
-        const entry = atlasStateRef.current.entries[row.index];
+        const entry = entries[row.index];
         if (!entry) continue;
-        const rowAlpha = row.opacity * layerAlpha;
+        const rowAlpha = row.opacity * alphaMul;
         if (rowAlpha <= 0.01) continue;
 
+        const rScaleX = row.scaleX * scaleMul;
+        const rScaleY = row.scaleY * scaleMul;
         const absAngle = Math.abs(row.rotateXDeg);
         const sinTilt = absAngle < 3 ? 0 : Math.sin((row.rotateXDeg * Math.PI) / 180);
         const focalDist = Math.max(120, entry.stampH * 1.45);
-        const centerY_ndc = (-row.yPx) / (cssH * 0.5);
+        const centerY_ndc = (-(row.yPx + yOffsetPx)) / (cssH * 0.5);
 
         const isCutoutCrisp = row.cutoutStrength > 0.46;
         const boxAlpha = isCutoutCrisp
@@ -889,18 +947,16 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
           ? Math.min(1, (row.cutoutStrength - 0.46) / 0.22)
           : 0;
 
-        // 1. Cutout drop shadow + solid white trapezoid quad
         if (boxAlpha > 0.02) {
-          const boxHalfW_ndc = (entry.boxW * 0.5 * row.scaleX) / (cssW * 0.5);
-          const boxHalfH_px = entry.boxH * 0.5 * row.scaleY;
+          const boxHalfW_ndc = (entry.boxW * 0.5 * rScaleX) / (cssW * 0.5);
+          const boxHalfH_px = entry.boxH * 0.5 * rScaleY;
           const boxHalfH_ndc = boxHalfH_px / (cssH * 0.5);
           const boxAlphaTotal = rowAlpha * boxAlpha;
 
-          // Soft GPU drop shadow quad behind card
-          const shadowPadX = (entry.fontSizePx * 0.24 * row.scaleX) / (cssW * 0.5);
-          const shadowPadY_px = entry.fontSizePx * 0.22 * row.scaleY;
+          const shadowPadX = (entry.fontSizePx * 0.24 * rScaleX) / (cssW * 0.5);
+          const shadowPadY_px = entry.fontSizePx * 0.22 * rScaleY;
           const shadowOffsetY_ndc =
-            -(entry.fontSizePx * 0.05 * row.scaleY) / (cssH * 0.5);
+            -(entry.fontSizePx * 0.05 * rScaleY) / (cssH * 0.5);
           gl.uniform1i(res.qModeLoc, 1);
           gl.uniform1f(res.qCenterYLoc, centerY_ndc + shadowOffsetY_ndc);
           gl.uniform2f(
@@ -915,7 +971,6 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
           gl.uniform4f(res.qColorLoc, 0, 0, 0, boxAlphaTotal * 0.36);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-          // Crisp solid white cutout box
           const cr = (p.colors.cutoutRgb[0] / 255) * boxAlphaTotal;
           const cg = (p.colors.cutoutRgb[1] / 255) * boxAlphaTotal;
           const cb = (p.colors.cutoutRgb[2] / 255) * boxAlphaTotal;
@@ -929,9 +984,8 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
 
-        // 2. Cached glyph sprite(s)
-        const stampHalfW_ndc = (entry.stampW * 0.5 * row.scaleX) / (cssW * 0.5);
-        const stampHalfH_px = entry.stampH * 0.5 * row.scaleY;
+        const stampHalfW_ndc = (entry.stampW * 0.5 * rScaleX) / (cssW * 0.5);
+        const stampHalfH_px = entry.stampH * 0.5 * rScaleY;
         const stampHalfH_ndc = stampHalfH_px / (cssH * 0.5);
 
         gl.uniform1i(res.qModeLoc, 2);
@@ -954,9 +1008,72 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
       }
+    };
 
-      gl.disable(gl.SCISSOR_TEST);
+    const yTopPix = Math.max(
+      0,
+      Math.min(pixH, Math.round((0.5 - layout.clipTopPx / cssH) * pixH))
+    );
+    const yBotPix = Math.max(
+      0,
+      Math.min(pixH, Math.round((0.5 - layout.clipBottomPx / cssH) * pixH))
+    );
+    const clipH = Math.max(2, yTopPix - yBotPix);
+
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, yBotPix, pixW, clipH);
+
+    gl.useProgram(res.quadProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, res.posBuf);
+    gl.enableVertexAttribArray(res.qPosLoc);
+    gl.vertexAttribPointer(res.qPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    if (ms.exiting) {
+      const exitElapsed = Math.max(0, nowPerf - ms.exiting.startPerf);
+      const exitDur = 145;
+      if (exitElapsed >= exitDur) {
+        ms.exiting = null;
+      } else {
+        const et = exitElapsed / exitDur;
+        const exitEase = 1 - Math.pow(1 - et, 2.5);
+        const exitLayout = computeGlyphDrumLayout(
+          ms.exiting.words,
+          ms.exiting.scrollPos,
+          ms.exiting.activeIdx,
+          ms.exiting.elapsedMs,
+          sizeScale,
+          cssW,
+          cssH,
+          p.mode,
+          true
+        );
+        drawDrumRows(
+          exitLayout.rows,
+          ms.exiting.entries,
+          res.prevAtlasTex,
+          1 - exitEase,
+          -14 * exitEase,
+          1 - 0.1 * exitEase
+        );
+      }
     }
+
+    if (!snap.hidden) {
+      drawDrumRows(
+        layout.rows,
+        atlasStateRef.current.entries,
+        res.atlasTex,
+        layerAlpha,
+        0,
+        1
+      );
+    }
+
+    gl.disable(gl.SCISSOR_TEST);
 
     // === PASS 2: Project GPU FBO texture through Optical Fisheye Barrel Lens ===
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -967,10 +1084,10 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     gl.bindTexture(gl.TEXTURE_2D, res.drumTex);
 
     const activeAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
-    const pulse =
-      activeAudio.active && !p.reducedMotion
-        ? 1 + activeAudio.beatPulse * 0.075
-        : 1;
+    const rawBeat =
+      activeAudio.active && !p.reducedMotion ? activeAudio.beatPulse : 0;
+    ms.smoothedBeat += (rawBeat - ms.smoothedBeat) * (1 - Math.exp(-dt * 14));
+    const pulse = 1 + ms.smoothedBeat * 0.075;
     const lens = computeGlyphLensUniforms(
       lensTime,
       pulse,
