@@ -369,7 +369,6 @@ function buildLineWordAtlas(
   const ctx = atlasCanvas.getContext("2d");
   if (!ctx || words.length === 0) return [];
 
-  const scale = Math.min(2.25, Math.max(1.4, dprScale * 1.15));
   const letterCtx = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
 
   interface RawMeasure {
@@ -425,10 +424,19 @@ function buildLineWordAtlas(
   }
 
   const maxAtlasW = 2048;
+  const maxAtlasH = 2048;
   const padPix = 4;
-  let curX = padPix;
-  let curY = padPix;
-  let rowH = 0;
+
+  let maxMeasuredH = 1;
+  for (const m of measured) {
+    if (m.stampH > maxMeasuredH) maxMeasuredH = m.stampH;
+  }
+
+  let scale = Math.min(
+    2.25,
+    Math.max(1.25, dprScale * 1.15),
+    220 / maxMeasuredH
+  );
 
   interface Placement {
     m: RawMeasure;
@@ -440,41 +448,53 @@ function buildLineWordAtlas(
     ph: number;
   }
 
-  const placements: Placement[] = [];
-  for (const m of measured) {
-    const pw = Math.ceil(m.stampW * scale);
-    const ph = Math.ceil(m.stampH * scale);
-    // Reserve two side-by-side slots (Plain | Ink) on the same shelf if they fit
-    const pairW = pw * 2 + padPix;
-    if (pairW <= maxAtlasW - padPix * 2) {
-      if (curX + pairW + padPix > maxAtlasW) {
+  let placements: Placement[] = [];
+  let totalH = 64;
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    placements = [];
+    let curX = padPix;
+    let curY = padPix;
+    let rowH = 0;
+
+    for (const m of measured) {
+      const pw = Math.ceil(m.stampW * scale);
+      const ph = Math.ceil(m.stampH * scale);
+      const pairW = pw * 2 + padPix;
+      if (pairW <= maxAtlasW - padPix * 2) {
+        if (curX + pairW + padPix > maxAtlasW) {
+          curX = padPix;
+          curY += rowH + padPix;
+          rowH = 0;
+        }
+        placements.push({ m, px1: curX, py1: curY, px2: curX + pw + padPix, py2: curY, pw, ph });
+        curX += pairW + padPix;
+        rowH = Math.max(rowH, ph);
+      } else {
+        if (curX + pw + padPix > maxAtlasW) {
+          curX = padPix;
+          curY += rowH + padPix;
+          rowH = 0;
+        }
+        const px1 = curX;
+        const py1 = curY;
+        curY += ph + padPix;
         curX = padPix;
-        curY += rowH + padPix;
         rowH = 0;
+        const px2 = curX;
+        const py2 = curY;
+        curY += ph + padPix;
+        placements.push({ m, px1, py1, px2, py2, pw, ph });
       }
-      placements.push({ m, px1: curX, py1: curY, px2: curX + pw + padPix, py2: curY, pw, ph });
-      curX += pairW + padPix;
-      rowH = Math.max(rowH, ph);
-    } else {
-      if (curX + pw + padPix > maxAtlasW) {
-        curX = padPix;
-        curY += rowH + padPix;
-        rowH = 0;
-      }
-      const px1 = curX;
-      const py1 = curY;
-      curY += ph + padPix;
-      curX = padPix;
-      rowH = 0;
-      const px2 = curX;
-      const py2 = curY;
-      curY += ph + padPix;
-      placements.push({ m, px1, py1, px2, py2, pw, ph });
     }
+
+    totalH = Math.max(64, curY + rowH + padPix);
+    if (totalH <= maxAtlasH) break;
+    scale *= 0.82;
   }
 
   const atlasW = maxAtlasW;
-  const atlasH = Math.min(2048, Math.max(64, curY + rowH + padPix));
+  const atlasH = Math.min(maxAtlasH, totalH);
   if (atlasCanvas.width !== atlasW || atlasCanvas.height !== atlasH) {
     atlasCanvas.width = atlasW;
     atlasCanvas.height = atlasH;
