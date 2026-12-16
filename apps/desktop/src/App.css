@@ -74,11 +74,11 @@ html[data-aurora-view="now-playing"] body {
 /* Top Bar floating seamlessly over Hero Stage — 1fr auto 1fr guarantees true 50% center alignment */
 .studio-topbar {
   position: absolute;
-  top: 0;
+  top: 3px;
   left: 0;
   right: 0;
-  height: 54px;
-  padding: 6px 16px 0;
+  height: 58px;
+  padding: 8px 18px 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -339,7 +339,7 @@ html[data-aurora-view="now-playing"] body {
 
 .studio-popover {
   position: absolute;
-  top: 60px;
+  top: 64px;
   z-index: 50;
   width: 382px;
   max-height: calc(100vh - 90px);
