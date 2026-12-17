@@ -20,11 +20,6 @@ import {
   KeywordIconBadge,
   matchKeywordIcon,
 } from "../utils/keywordIcons";
-import { FloralWordCanvas } from "./FloralWordCanvas";
-import {
-  FloralPalette,
-  buildFloralCollagePlan,
-} from "../utils/typeGardenEngine";
 import { FisheyeDrumStage } from "./FisheyeDrumStage";
 import { GlyphDrumStage } from "./GlyphDrumStage";
 import { ShipWallStage } from "./ShipWallStage";
@@ -252,8 +247,8 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 7. FLORAL (id: "branches") — Dedicated VSync compositor & cached botanical stage for Hero/Overlay
-  if (styleId === "branches" && mode !== "card") {
+  // 7. FLORAL (id: "branches") — Dedicated VSync compositor & cached botanical stage for Hero/Overlay/Card
+  if (styleId === "branches") {
     return (
       <FloralStage
         doc={doc}
@@ -273,7 +268,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
   }
 
   const renderLegacyFrame = (
-    renderPosMs: number,
+    _renderPosMs: number,
     frame: ActiveLyricFrame,
     smoothAudio: AudioFeatures
   ): React.ReactNode => {
@@ -358,186 +353,6 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
   // 5 & 6. CODESTYLE & CODESTYLE VISUAL (Word-paced smooth typing + blurred upward drift + glowing red cursor)
   if (styleId === "codestyle" || styleId === "codestyle_visual") {
     return renderCodestyleStage(styleId === "codestyle_visual");
-  }
-
-  // 7. FLORAL (id: "branches") — GPU-composited spring collage + Type Garden floral serif hero words
-  if (styleId === "branches") {
-    const chunk = chunkPhraseWords(frame.words, frame.activeWordIndex, 7, 46);
-    const words = chunk.words;
-    const lastActiveInChunk = words.reduce(
-      (acc, w, idx) => (w.active || w.passed ? idx : acc),
-      0
-    );
-    const visibleCount =
-      staticCard ? Math.min(words.length, 3) : Math.max(1, lastActiveInChunk + 1);
-    const collage = buildFloralCollagePlan(words, visibleCount);
-    if (!collage) {
-      return null;
-    }
-
-    const sansFont =
-      '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", sans-serif';
-    const customAccent =
-      !preferences.matchAlbumCover &&
-      preferences.lyricHighlightColor &&
-      preferences.lyricHighlightColor.toLowerCase() !== "#ffffff"
-        ? preferences.lyricHighlightColor
-        : null;
-
-    const floralPal: FloralPalette = {
-      text: colors.text,
-      flower: customAccent ?? "#ff2618",
-      line: "#ffc4ba",
-      stem: "#36e38a",
-      vein: "#062013",
-      accent: customAccent ?? "#17e89e",
-    };
-
-    const baseHeroPx =
-      mode === "card"
-        ? 23
-        : Math.round((mode === "overlay" ? 62 : 54) * sizeScale);
-    const fitHeroPx = (text: string, mult = 1) => {
-      const len = Math.max(4, text.length);
-      const scale = Math.min(1, 6.2 / (len * 0.85));
-      return Math.max(mode === "card" ? 17 : 32, Math.round(baseHeroPx * mult * scale));
-    };
-
-    const renderFloralHero = (
-      w: TimedWord,
-      mult = 1,
-      extraClass = "",
-      compactUpward = false
-    ) => {
-      const px = fitHeroPx(w.text, mult);
-      const ageMs =
-        staticCard ? 960 + w.index * 180 : Math.max(90, renderPosMs - w.startMs);
-      const cutAgeMs =
-        staticCard
-          ? w.index === 0
-            ? 240
-            : null
-          : w.passed
-          ? Math.max(0, renderPosMs - w.endMs)
-          : null;
-
-      return (
-        <span
-          key={`${lineKey}-fl-${w.index}`}
-          className={`branch-floral-slot ${w.active ? "is-active" : ""} ${extraClass}`}
-        >
-          <FloralWordCanvas
-            word={w.text}
-            seedSalt={frame.lineIndex * 97 + w.index * 31}
-            fontSizePx={px}
-            startMs={w.startMs}
-            endMs={w.endMs}
-            ageMs={ageMs}
-            cutAgeMs={cutAgeMs}
-            clockMs={renderPosMs}
-            pal={floralPal}
-            reducedMotion={reducedMotion}
-            density={mode === "card" ? 0.8 : 1}
-            compactUpward={compactUpward}
-            isCard={mode === "card"}
-          />
-        </span>
-      );
-    };
-
-    const renderNormalWord = (
-      w: TimedWord,
-      variant: "micro" | "accent" | "vertical"
-    ) => {
-      const px =
-        variant === "accent"
-          ? mode === "card"
-            ? 15
-            : Math.round((mode === "overlay" ? 31 : 27) * sizeScale)
-          : variant === "vertical"
-          ? mode === "card"
-            ? 9.5
-            : Math.round((mode === "overlay" ? 15 : 13.5) * sizeScale)
-          : mode === "card"
-          ? 10.5
-          : Math.round((mode === "overlay" ? 19 : 16.5) * sizeScale);
-
-      const glowStyle =
-        variant === "accent"
-          ? `0 0 18px ${customAccent ? `${customAccent}55` : "rgba(23, 232, 158, 0.34)"}`
-          : undefined;
-
-      return (
-        <span
-          key={`${lineKey}-nw-${w.index}`}
-          className={`branch-normal-word is-${variant} ${w.active ? "is-active" : ""}`}
-          style={{
-            fontFamily: sansFont,
-            fontSize: `${px}px`,
-            color: variant === "accent" ? floralPal.accent : colors.text,
-            textShadow: glowStyle,
-          }}
-        >
-          {w.text}
-        </span>
-      );
-    };
-
-    return (
-      <div
-        key={`${lineKey}-branch-${chunk.chunkIndex}`}
-        aria-label={frame.line?.text ?? ""}
-        className={`lyric-stage style-branches mode-${mode} ${
-          reducedMotion ? "is-reduced-motion" : ""
-        }`}
-        style={{
-          fontFamily: sansFont,
-          transform: `scale(${pulseBoost})`,
-        }}
-      >
-        <div className={`branches-collage-stage tier-${collage.cameraTier}`} aria-hidden="true">
-          <div className="branches-row-top">
-            {renderFloralHero(collage.topHero, 1, "is-lead-floral")}
-            {collage.topMicro.length > 0 && (
-              <div
-                className={`branches-micro-stack ${
-                  collage.topMicro.length >= 3 ? "is-dense" : ""
-                }`}
-              >
-                {collage.topMicro.map((w) => renderNormalWord(w, "micro"))}
-              </div>
-            )}
-            {collage.topRightHero &&
-              (mode === "card"
-                ? renderNormalWord(collage.topRightHero, "accent")
-                : renderFloralHero(collage.topRightHero, 0.92, "is-right-floral", true))}
-          </div>
-
-          {collage.midAccent && (
-            <div className="branches-row-mid">
-              {renderNormalWord(collage.midAccent, "accent")}
-              {collage.midTail && renderNormalWord(collage.midTail, "micro")}
-            </div>
-          )}
-
-          {collage.bottomHero && mode !== "card" && (
-            <div className="branches-row-bottom">
-              {renderFloralHero(collage.bottomHero, 0.92, "is-bottom-floral", true)}
-              {collage.bottomVertical && (
-                <span className="branches-vertical-joint">
-                  {renderNormalWord(collage.bottomVertical, "vertical")}
-                </span>
-              )}
-              {collage.bottomMicro.length > 0 && (
-                <div className="branches-micro-stack">
-                  {collage.bottomMicro.map((w) => renderNormalWord(w, "micro"))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    );
   }
 
   // 8. BLOOM (id: "web" — 2-corner floral borders at Bottom-Left & Top-Right + codestyle_visual lyrics)

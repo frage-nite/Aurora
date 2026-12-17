@@ -24,7 +24,7 @@ interface FloralStageProps {
   preferences: UserPreferences;
   palette: PaletteTokens;
   audioFeatures: AudioFeatures;
-  mode: "hero" | "overlay";
+  mode: "hero" | "card" | "overlay";
   reducedMotion?: boolean;
   autoPlayDemo?: boolean;
   isPlaying?: boolean;
@@ -173,17 +173,22 @@ export const FloralStage: React.FC<FloralStageProps> = ({
     []
   );
 
-  // Sync cleanly when track/lyrics document changes or reducedMotion toggles
+  const staticCard = mode === "card" && !autoPlayDemo;
+  const lastPulseScaleRef = useRef(1);
+
+  // Sync cleanly when track/lyrics document changes, reducedMotion toggles, or card mode toggles
   useEffect(() => {
     const nowPerf = typeof performance !== "undefined" ? performance.now() : 0;
-    const pos = autoPlayDemo
-      ? reducedMotion
-        ? 1600
-        : Math.max(0, nowPerf - SHARED_FLORAL_ORIGIN_PERF) %
-          Math.max(3400, doc.lines.length * 3400)
-      : clockAnchorRef?.current
-        ? resolveAnchoredTargetMs(clockAnchorRef.current, nowPerf)
-        : positionMs;
+    const pos = staticCard
+      ? positionMs
+      : autoPlayDemo
+        ? reducedMotion
+          ? 1600
+          : Math.max(0, nowPerf - SHARED_FLORAL_ORIGIN_PERF) %
+            Math.max(3400, doc.lines.length * 3400)
+        : clockAnchorRef?.current
+          ? resolveAnchoredTargetMs(clockAnchorRef.current, nowPerf)
+          : positionMs;
     pllRef.current.lastTrackKey = doc.trackKey;
     pllRef.current.smoothedPosMs = pos;
     pllRef.current.lastFramePerf = nowPerf;
@@ -193,11 +198,14 @@ export const FloralStage: React.FC<FloralStageProps> = ({
       snapKeyRef.current = nextSnap.key;
       setSnap(nextSnap);
     }
-  }, [doc.trackKey, doc.kind, doc.lines.length, reducedMotion, autoPlayDemo]);
+    if (staticCard || reducedMotion) {
+      paintersRef.current.forEach((fn) => fn(pos, 0));
+    }
+  }, [doc.trackKey, doc.kind, doc.lines.length, reducedMotion, autoPlayDemo, staticCard, positionMs]);
 
   // Unified native-VSync compositor loop (0 React re-renders per animation frame)
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || staticCard) {
       paintersRef.current.forEach((fn) => fn(currentPosRef.current, 0));
       return;
     }
@@ -243,7 +251,10 @@ export const FloralStage: React.FC<FloralStageProps> = ({
 
       if (stageRef.current) {
         const pulseScale = 1 + beatRef.current * 0.065;
-        stageRef.current.style.transform = `scale(${pulseScale.toFixed(4)})`;
+        if (Math.abs(pulseScale - lastPulseScaleRef.current) > 0.0005) {
+          lastPulseScaleRef.current = pulseScale;
+          stageRef.current.style.transform = `scale(${pulseScale.toFixed(4)})`;
+        }
       }
 
       // Drive mounted floral canvases imperatively at native VSync
@@ -265,7 +276,7 @@ export const FloralStage: React.FC<FloralStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [mode, reducedMotion, staticCard]);
 
   if (snap.hidden) {
     return null;
@@ -276,7 +287,8 @@ export const FloralStage: React.FC<FloralStageProps> = ({
     return null;
   }
 
-  const sizeScale = (preferences.lyricSizePercent || 100) / 100;
+  const sizeScale =
+    mode === "card" ? 0.5 : (preferences.lyricSizePercent || 100) / 100;
   const sansFont =
     '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", sans-serif';
 
@@ -299,11 +311,14 @@ export const FloralStage: React.FC<FloralStageProps> = ({
     accent: customAccent ?? "#17e89e",
   };
 
-  const baseHeroPx = Math.round((mode === "overlay" ? 62 : 54) * sizeScale);
+  const baseHeroPx =
+    mode === "card"
+      ? 23
+      : Math.round((mode === "overlay" ? 62 : 54) * sizeScale);
   const fitHeroPx = (text: string, mult = 1) => {
     const len = Math.max(4, text.length);
     const scale = Math.min(1, 6.2 / (len * 0.85));
-    return Math.max(32, Math.round(baseHeroPx * mult * scale));
+    return Math.max(mode === "card" ? 17 : 32, Math.round(baseHeroPx * mult * scale));
   };
 
   const renderFloralHero = (
@@ -329,8 +344,9 @@ export const FloralStage: React.FC<FloralStageProps> = ({
           clockMs={currentPosRef.current}
           pal={floralPal}
           reducedMotion={reducedMotion}
-          density={1}
+          density={mode === "card" ? 0.8 : 1}
           compactUpward={compactUpward}
+          isCard={staticCard}
           painterKey={pKey}
           registerPainter={registerPainter}
         />
@@ -343,11 +359,17 @@ export const FloralStage: React.FC<FloralStageProps> = ({
     variant: "micro" | "accent" | "vertical"
   ) => {
     const px =
-      variant === "accent"
-        ? Math.round((mode === "overlay" ? 31 : 27) * sizeScale)
-        : variant === "vertical"
-          ? Math.round((mode === "overlay" ? 15 : 13.5) * sizeScale)
-          : Math.round((mode === "overlay" ? 19 : 16.5) * sizeScale);
+      mode === "card"
+        ? variant === "accent"
+          ? 14
+          : variant === "vertical"
+            ? 8
+            : 10
+        : variant === "accent"
+          ? Math.round((mode === "overlay" ? 31 : 27) * sizeScale)
+          : variant === "vertical"
+            ? Math.round((mode === "overlay" ? 15 : 13.5) * sizeScale)
+            : Math.round((mode === "overlay" ? 19 : 16.5) * sizeScale);
 
     const glowStyle =
       variant === "accent"
@@ -399,7 +421,9 @@ export const FloralStage: React.FC<FloralStageProps> = ({
             </div>
           )}
           {collage.topRightHero &&
-            renderFloralHero(collage.topRightHero, 0.92, "is-right-floral", true)}
+            (mode === "card"
+              ? renderNormalWord(collage.topRightHero, "accent")
+              : renderFloralHero(collage.topRightHero, 0.92, "is-right-floral", true))}
         </div>
 
         {collage.midAccent && (
@@ -409,7 +433,7 @@ export const FloralStage: React.FC<FloralStageProps> = ({
           </div>
         )}
 
-        {collage.bottomHero && (
+        {collage.bottomHero && mode !== "card" && (
           <div className="branches-row-bottom">
             {renderFloralHero(collage.bottomHero, 0.92, "is-bottom-floral", true)}
             {collage.bottomVertical && (

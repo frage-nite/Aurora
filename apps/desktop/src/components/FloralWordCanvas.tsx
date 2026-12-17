@@ -36,6 +36,25 @@ interface FloralWordCanvasProps {
 
 let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
 const unitWidthCache = new Map<string, number>();
+let playfairLoaded = false;
+let playfairLoadPromise: Promise<void> | null = null;
+
+function ensurePlayfairLoaded(): Promise<void> | null {
+  if (playfairLoaded || typeof document === "undefined" || !document.fonts) {
+    return null;
+  }
+  if (!playfairLoadPromise) {
+    playfairLoadPromise = document.fonts
+      .load(`700 48px ${PLAYFAIR_FONT_STACK}`)
+      .then(() => {
+        playfairLoaded = true;
+      })
+      .catch(() => {
+        playfairLoaded = true;
+      });
+  }
+  return playfairLoadPromise;
+}
 
 function getMeasureCtx(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
@@ -113,18 +132,15 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     palSig: "",
   });
 
-  const [fontEpoch, setFontEpoch] = useState(0);
+  const [fontEpoch, setFontEpoch] = useState(() => (playfairLoaded ? 1 : 0));
 
   useEffect(() => {
+    const p = ensurePlayfairLoaded();
+    if (!p) return;
     let active = true;
-    if (typeof document !== "undefined" && document.fonts) {
-      document.fonts
-        .load(`700 48px ${PLAYFAIR_FONT_STACK}`)
-        .then(() => {
-          if (active) setFontEpoch((n) => n + 1);
-        })
-        .catch(() => {});
-    }
+    p.then(() => {
+      if (active) setFontEpoch((n) => n + 1);
+    });
     return () => {
       active = false;
     };
@@ -263,8 +279,6 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     if (!mustRepaint) {
       if (p.reducedMotion || p.isCard) return;
       if (isSettled && prev.settled) return;
-      const elapsedSincePaint = Math.abs(curClockMs - prev.clock);
-      if (isActivelyBlooming && elapsedSincePaint < 22) return;
     }
 
     // Bake static serif text + shadow once per (plan, dimensions, textColor)
@@ -347,7 +361,7 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     };
   };
 
-  // Register imperative VSync painter with FloralStage when mounted inside live/hero stage
+  // Register imperative VSync painter with FloralStage when mounted inside live/hero/card stage
   useLayoutEffect(() => {
     if (!registerPainter || !painterKey) return;
     const fn: FloralCanvasPainter = (renderPosMs) => {
@@ -355,12 +369,15 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
     };
     registerPainter(painterKey, fn);
     return () => registerPainter(painterKey, null);
-  }, [registerPainter, painterKey]);
+  }, [registerPainter, painterKey, plan, palSig, isCard, reducedMotion]);
 
-  // Repaint cleanly when dimensions/palette/card props change cleanly
+  // Repaint cleanly when standalone/static props change (skip when driven by FloralStage)
   useEffect(() => {
+    if (registerPainter && painterKey) return;
     paintAtPos(staticClockMs, staticAgeMs, staticCutAgeMs);
   }, [
+    registerPainter,
+    painterKey,
     plan,
     leftBleed,
     topBleed,
@@ -390,6 +407,7 @@ export const FloralWordCanvas: React.FC<FloralWordCanvasProps> = ({
           width: `${canvasW}px`,
           height: `${canvasH}px`,
           pointerEvents: "none",
+          willChange: "transform",
         }}
       />
     </span>
