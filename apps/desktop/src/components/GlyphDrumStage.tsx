@@ -798,6 +798,8 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         : 1 / 60;
     ms.lastFramePerf = nowPerf;
 
+    const staticCardMode = p.mode === "card" && !p.autoPlayDemo;
+
     if (snap.lineKey !== ms.lineKey) {
       const sameDoc =
         ms.lineKey !== "" &&
@@ -808,7 +810,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         ms.prevWords.length > 0 &&
         atlasStateRef.current.entries.length > 0 &&
         !p.reducedMotion &&
-        p.mode !== "card"
+        !staticCardMode
       ) {
         // Swap textures in O(1) so outgoing line glides cleanly out while new line enters
         const tmpTex = res.prevAtlasTex;
@@ -832,7 +834,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       ms.scrollTarget = snap.activeWordIndex;
       ms.lineEnterPerf = nowPerf;
     } else if (snap.activeWordIndex !== ms.scrollTarget) {
-      if (p.reducedMotion || p.mode === "card") {
+      if (p.reducedMotion || staticCardMode) {
         ms.scrollPos = snap.activeWordIndex;
         ms.scrollVel = 0;
         ms.scrollTarget = snap.activeWordIndex;
@@ -868,7 +870,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     ms.prevHidden = snap.hidden;
 
     const enterElapsed =
-      p.reducedMotion || p.mode === "card"
+      p.reducedMotion || staticCardMode
         ? 999
         : Math.max(0, nowPerf - ms.lineEnterPerf);
     const enterT = Math.min(1, enterElapsed / 135);
