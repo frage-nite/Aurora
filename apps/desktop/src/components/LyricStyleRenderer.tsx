@@ -132,6 +132,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
   const fontFamily = resolveFontFamily(preferences.lyricFont);
   const sizeScale =
     mode === "card" ? 0.5 : (preferences.lyricSizePercent || 100) / 100;
+  const staticCard = mode === "card" && !autoPlayDemo;
 
   if (doc.kind === "Plain" && doc.plainParagraphs.length > 0 && doc.lines.length === 0) {
     return (
@@ -286,7 +287,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     const variant = (frame.lineIndex + chunk.chunkIndex) % 2;
     const fullFormatted = formatCodePhrase(renderLineWordsList(chunk.words), variant);
     const revealCount =
-      mode === "card"
+      staticCard
         ? Math.max(2, Math.min(fullFormatted.length, Math.ceil(fullFormatted.length * 0.72)))
         : computeWordPacedCharCount(chunk.words, fullFormatted);
     const typedText = fullFormatted.slice(0, revealCount);
@@ -347,7 +348,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
               </span>
             )}
             <span className="code-typed-span">{renderSyntaxTokens(typedText, false)}</span>
-            <span className={`code-red-block ${reducedMotion ? "static" : ""}`} />
+            <span className={`code-red-block ${reducedMotion || staticCard ? "static" : ""}`} />
           </div>
         </div>
       </div>
@@ -368,7 +369,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
       0
     );
     const visibleCount =
-      mode === "card" ? Math.min(words.length, 3) : Math.max(1, lastActiveInChunk + 1);
+      staticCard ? Math.min(words.length, 3) : Math.max(1, lastActiveInChunk + 1);
     const collage = buildFloralCollagePlan(words, visibleCount);
     if (!collage) {
       return null;
@@ -410,9 +411,9 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     ) => {
       const px = fitHeroPx(w.text, mult);
       const ageMs =
-        mode === "card" ? 960 + w.index * 180 : Math.max(90, renderPosMs - w.startMs);
+        staticCard ? 960 + w.index * 180 : Math.max(90, renderPosMs - w.startMs);
       const cutAgeMs =
-        mode === "card"
+        staticCard
           ? w.index === 0
             ? 240
             : null
@@ -593,7 +594,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
                         w.passed ||
                         w.active ||
                         w.index === 0 ||
-                        mode === "card";
+                        staticCard;
                       if (!shown) return null;
                       return (
                         <span
@@ -617,7 +618,7 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   };
 
-  if (mode === "card") {
+  if (staticCard) {
     const cardFrame = computeActiveFrame(doc, positionMs);
     if (cardFrame.isIntro || cardFrame.isInstrumentalGap) {
       return null;

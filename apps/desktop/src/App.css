@@ -1795,6 +1795,8 @@ html[data-aurora-view="now-playing"] body {
 .style-codestyle {
   font-family: "JetBrains Mono", Consolas, monospace !important;
   max-width: 92%;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .code-floating-stack {
@@ -1803,6 +1805,7 @@ html[data-aurora-view="now-playing"] body {
   align-items: center;
   gap: 7px;
   max-width: 100%;
+  contain: layout style;
 }
 
 .code-ghost-line {
@@ -1813,6 +1816,7 @@ html[data-aurora-view="now-playing"] body {
   max-width: 100%;
   will-change: transform, opacity;
   transform: translateZ(0);
+  backface-visibility: hidden;
   animation: auroraCodeShiftUp 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -1824,6 +1828,16 @@ html[data-aurora-view="now-playing"] body {
 .code-ghost-line.depth-1 {
   filter: blur(1.2px);
   opacity: 0.58;
+}
+
+.style-codestyle.mode-card .code-ghost-line.depth-2 {
+  filter: none;
+  opacity: 0.24;
+}
+
+.style-codestyle.mode-card .code-ghost-line.depth-1 {
+  filter: none;
+  opacity: 0.52;
 }
 
 .code-live-line {

@@ -18,7 +18,7 @@ interface SmoothLegacyStageProps {
   positionMs: number;
   audioFeatures: AudioFeatures;
   audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
-  mode: "hero" | "overlay";
+  mode: "hero" | "card" | "overlay";
   reducedMotion?: boolean;
   autoPlayDemo?: boolean;
   isPlaying?: boolean;
@@ -159,6 +159,8 @@ export const SmoothLegacyStage: React.FC<SmoothLegacyStageProps> = ({
   const lastKeyRef = useRef(renderState.key);
   lastKeyRef.current = renderState.key;
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   // Immediate resync when switching style/track or entering reducedMotion
   useEffect(() => {
     const nowPerf = typeof performance !== "undefined" ? performance.now() : 0;
@@ -178,10 +180,10 @@ export const SmoothLegacyStage: React.FC<SmoothLegacyStageProps> = ({
     const nextKey = computeLegacyCommitKey(styleId, doc, pos, frame, beat, reducedMotion);
     lastKeyRef.current = nextKey;
     setRenderState({ posMs: pos, beatPulse: beat, key: nextKey });
-  }, [styleId, doc.trackKey, doc.kind, doc.lines.length, reducedMotion, autoPlayDemo]);
+  }, [styleId, doc.trackKey, doc.kind, doc.lines.length, reducedMotion, autoPlayDemo, staticCard]);
 
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || staticCard) {
       return;
     }
 
@@ -250,7 +252,7 @@ export const SmoothLegacyStage: React.FC<SmoothLegacyStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [mode, reducedMotion, staticCard]);
 
   const activeFrame = computeActiveFrame(doc, renderState.posMs);
   if (activeFrame.isIntro || activeFrame.isInstrumentalGap) {
