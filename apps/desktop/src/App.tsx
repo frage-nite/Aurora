@@ -177,8 +177,8 @@ interface StyleCardGridLiveProps {
 }
 
 /**
- * Throttled (~12fps) isolated container for the 5x2 grid cards so background
- * cards animate gently without stealing 60fps main-thread frame time from Hero.
+ * Isolated container for the 5x2 grid cards. Cards stay calmly frozen at rest
+ * and run native 60fps animations individually only while hovered or clicked.
  */
 const StyleCardGridLive: React.FC<StyleCardGridLiveProps> = React.memo(
   ({
@@ -193,28 +193,15 @@ const StyleCardGridLive: React.FC<StyleCardGridLiveProps> = React.memo(
     onUseStyle,
     onTogglePin,
   }) => {
-    const startRef = useRef<number>(performance.now());
-    const [gridTickMs, setGridTickMs] = useState(0);
-
-    useEffect(() => {
-      if (reducedMotion) {
-        return;
-      }
-      const id = window.setInterval(() => {
-        setGridTickMs(performance.now() - startRef.current);
-      }, 180);
-      return () => window.clearInterval(id);
-    }, [reducedMotion]);
-
     return (
       <StyleCardGrid
         selectedStyle={selectedStyle}
         activeStyle={activeStyle}
         pinnedStyles={pinnedStyles}
-        demoTickMs={gridTickMs}
         preferences={preferences}
         palette={palette}
         audioFeatures={audioFeatures}
+        reducedMotion={reducedMotion}
         onSelectPreview={onSelectPreview}
         onUseStyle={onUseStyle}
         onTogglePin={onTogglePin}

@@ -1135,8 +1135,10 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   useEffect(() => {
-    if (mode === "card" || reducedMotion) {
+    if (staticCard || reducedMotion) {
       const nowPerf = typeof performance !== "undefined" ? performance.now() : 0;
       const lensTime = autoPlayDemo
         ? Math.max(0, nowPerf - SHARED_GLYPH_ORIGIN_PERF)
@@ -1146,7 +1148,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
   });
 
   useEffect(() => {
-    if (mode === "card" || reducedMotion) {
+    if (staticCard || reducedMotion) {
       return;
     }
 
@@ -1189,7 +1191,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [staticCard, reducedMotion]);
 
   return (
     <div

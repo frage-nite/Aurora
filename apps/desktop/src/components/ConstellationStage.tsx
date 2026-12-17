@@ -388,13 +388,15 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     g.restore();
   };
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   // Immediate layout paint for card / mount / React slice updates
   useLayoutEffect(() => {
-    const pos = mode === "card" ? positionMs : currentPosRef.current;
+    const pos = staticCard ? positionMs : currentPosRef.current;
     const s = sliceRef.current;
     const camTarget = computeConstellationCameraTarget(s, reducedMotion, mode);
     const cam = camStateRef.current;
-    if (!cam.init || mode === "card" || reducedMotion) {
+    if (!cam.init || staticCard || reducedMotion) {
       cam.x = camTarget.x;
       cam.y = camTarget.y;
       cam.init = true;
@@ -404,7 +406,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
   // High-frequency VSync compositor & Canvas2D loop (ZERO React re-render per word bounce!)
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       return;
     }
 
@@ -507,7 +509,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [staticCard, reducedMotion]);
 
   if (!visibleSlice || visibleSlice.nodes.length === 0) {
     return null;

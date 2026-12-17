@@ -172,8 +172,10 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
   const [exitingLine, setExitingLine] = useState<ExitingVisualLine | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       const next = extractVisualSnapshot(doc, positionMs);
       const cur = snapRef.current;
       if (
@@ -184,14 +186,14 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
         setSnap(next);
       }
     }
-  }, [doc, mode, positionMs]);
+  }, [doc, staticCard, positionMs]);
 
   const prevSnapRef = useRef(snap);
   useEffect(() => {
     const prev = prevSnapRef.current;
     prevSnapRef.current = snap;
 
-    if (mode === "card" || reducedMotion) {
+    if (staticCard || reducedMotion) {
       setExitingLine(null);
       return;
     }
@@ -233,7 +235,7 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
 
   // Native VSync PLL & beat-pulse compositor loop (0 extra React renders)
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       return;
     }
 
@@ -302,7 +304,7 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [staticCard, reducedMotion]);
 
   const layout = useMemo(
     () =>
@@ -417,7 +419,7 @@ export const VerciVisualStage: React.FC<VerciVisualStageProps> = ({
     return null;
   }
 
-  const staticMode = reducedMotion || mode === "card";
+  const staticMode = reducedMotion || staticCard;
   const watermarkSize = Math.round(236 * sizeScale);
 
   return (

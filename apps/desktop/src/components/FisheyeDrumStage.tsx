@@ -175,8 +175,10 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
   const [exitingLine, setExitingLine] = useState<ExitingDrumState | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       const next = extractDrumSnapshot(doc, positionMs);
       const cur = snapRef.current;
       if (
@@ -196,14 +198,14 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
         );
       }
     }
-  }, [doc, mode, positionMs, reducedMotion]);
+  }, [doc, staticCard, positionMs, reducedMotion]);
 
   const prevLineRef = useRef<DiscreteDrumState>(snap);
   useEffect(() => {
     const prev = prevLineRef.current;
     prevLineRef.current = snap;
 
-    if (mode === "card" || reducedMotion) {
+    if (staticCard || reducedMotion) {
       setExitingLine(null);
       return;
     }
@@ -246,9 +248,9 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
   }, []);
 
   useEffect(() => {
-    if (reducedMotion || mode === "card") {
+    if (reducedMotion || staticCard) {
       if (stageRef.current) {
-        const t = mode === "card" ? positionMs : currentLensTimeRef.current;
+        const t = staticCard ? positionMs : currentLensTimeRef.current;
         stageRef.current.style.transform = computeFisheyeLensTransform(
           t,
           1,
@@ -257,10 +259,10 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
         );
       }
     }
-  }, [mode, positionMs, reducedMotion]);
+  }, [mode, staticCard, positionMs, reducedMotion]);
 
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       return;
     }
 
@@ -333,7 +335,7 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [staticCard, reducedMotion]);
 
   const layout = useMemo(
     () =>

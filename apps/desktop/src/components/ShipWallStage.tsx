@@ -166,9 +166,11 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
   const [exitingLine, setExitingLine] = useState<ExitingLineState | null>(null);
   const exitTimerRef = useRef<number | null>(null);
 
+  const staticCard = mode === "card" && !autoPlayDemo;
+
   // Synchronize immediately if doc changes or card ticks outside autonomous RAF
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       const next = extractSnapshot(doc, positionMs);
       const cur = snapRef.current;
       if (
@@ -187,7 +189,7 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
         );
       }
     }
-  }, [doc, mode, positionMs, reducedMotion]);
+  }, [doc, staticCard, positionMs, reducedMotion]);
 
   // Trigger clean overlapping crossfade when transitioning to a new lyric line in hero/overlay
   const prevLineSnapRef = useRef<{
@@ -214,7 +216,8 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
       hidden: snap.hidden,
     };
 
-    if (mode === "card" || reducedMotion) {
+    const staticCard = mode === "card" && !autoPlayDemo;
+    if (staticCard || reducedMotion) {
       setExitingLine(null);
       return;
     }
@@ -257,15 +260,15 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
   // Set static/initial 3D camera transform via ref so React re-renders never reset GPU transform
   useEffect(() => {
     if (!wallRef.current) return;
-    if (reducedMotion || mode === "card") {
-      const t = mode === "card" ? positionMs : currentWallTimeRef.current;
+    if (reducedMotion || staticCard) {
+      const t = staticCard ? positionMs : currentWallTimeRef.current;
       wallRef.current.style.transform = computeShipWallTransform(t, 1, reducedMotion, mode);
     }
-  }, [mode, positionMs, reducedMotion]);
+  }, [mode, staticCard, positionMs, reducedMotion]);
 
   // Native VSync compositor transform loop (0 React re-renders per frame)
   useEffect(() => {
-    if (mode === "card") {
+    if (staticCard) {
       return;
     }
 
@@ -334,7 +337,7 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [mode, reducedMotion]);
+  }, [staticCard, reducedMotion]);
 
   const layout = useMemo(
     () =>
@@ -388,7 +391,7 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
     return null;
   }
 
-  const staticMode = reducedMotion || mode === "card";
+  const staticMode = reducedMotion || staticCard;
 
   return (
     <div

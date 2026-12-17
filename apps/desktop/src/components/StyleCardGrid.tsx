@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Check, Pin } from "lucide-react";
 import { buildDemoDocument, STYLES_CATALOG, StyleDefinition } from "../data/stylesCatalog";
 import {
@@ -14,27 +14,32 @@ interface StyleCardGridProps {
   selectedStyle: LyricStyleId;
   activeStyle: string;
   pinnedStyles: string[];
-  demoTickMs: number;
   preferences: UserPreferences;
   palette: PaletteTokens;
   audioFeatures: AudioFeatures;
+  reducedMotion: boolean;
   onSelectPreview: (styleId: LyricStyleId) => void;
   onUseStyle: (styleId: LyricStyleId) => void;
   onTogglePin: (styleId: LyricStyleId) => void;
 }
 
+const CARD_STATIC_POS_MS = 1500;
+
 export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
   selectedStyle,
   activeStyle,
   pinnedStyles,
-  demoTickMs,
   preferences,
   palette,
   audioFeatures,
+  reducedMotion,
   onSelectPreview,
   onUseStyle,
   onTogglePin,
 }) => {
+  const [hoveredStyle, setHoveredStyle] = useState<LyricStyleId | null>(null);
+  const [clickedStyle, setClickedStyle] = useState<LyricStyleId | null>(null);
+
   const demoDocsById = useMemo(() => {
     const map = new Map<LyricStyleId, LyricsDocument>();
     for (const style of STYLES_CATALOG) {
@@ -54,10 +59,11 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
           const isSelected = selectedStyle === style.id;
           const isActive = activeStyle === style.id;
           const isPinned = pinnedStyles.includes(style.id);
+          const isCardAnimating =
+            !reducedMotion &&
+            (hoveredStyle === style.id || clickedStyle === style.id);
 
           const cardDoc = demoDocsById.get(style.id) ?? buildDemoDocument(style.id);
-          const cycleMs = Math.max(3400, cardDoc.lines.length * 3400);
-          const cardPos = demoTickMs % cycleMs;
 
           return (
             <div key={style.id} className="style-card-item">
@@ -67,13 +73,19 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                 className={`style-card ${isSelected ? "is-selected" : ""} ${
                   isActive ? "is-active-style" : ""
                 }`}
+                onMouseEnter={() => setHoveredStyle(style.id)}
+                onMouseLeave={() =>
+                  setHoveredStyle((cur) => (cur === style.id ? null : cur))
+                }
                 onClick={() => {
+                  setClickedStyle(style.id);
                   onSelectPreview(style.id);
                   onUseStyle(style.id);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
+                    setClickedStyle(style.id);
                     onSelectPreview(style.id);
                     onUseStyle(style.id);
                   }
@@ -109,14 +121,14 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                   <LyricStyleRenderer
                     styleId={style.id}
                     doc={cardDoc}
-                    positionMs={cardPos}
+                    positionMs={CARD_STATIC_POS_MS}
                     preferences={{ ...preferences, lyricStyle: style.id }}
                     palette={palette}
                     audioFeatures={audioFeatures}
                     mode="card"
-                    reducedMotion={
-                      preferences.pauseAnimations || preferences.reducedMotionOverride
-                    }
+                    reducedMotion={reducedMotion}
+                    autoPlayDemo={isCardAnimating}
+                    isPlaying={isCardAnimating}
                   />
                 </div>
               </div>
