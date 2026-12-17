@@ -364,7 +364,6 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
           word={row.text}
           active={row.role === "focal"}
           size={row.iconSizePx}
-          monochromeWhite={preferences.matchAlbumCover}
         />
       ) : null;
 
