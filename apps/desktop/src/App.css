@@ -1543,22 +1543,47 @@ html[data-aurora-view="now-playing"] body {
 @keyframes auroraBubbleRise {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.94);
+    transform: translate3d(10px, 24px, 0) scale(0.84) rotate(-5.2deg);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.03) rotate(1.1deg);
+  }
+  78% {
+    transform: translate3d(0, 1.5px, 0) scale(0.992) rotate(-0.35deg);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes auroraBubbleIncomingRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 16px, 0) scale(0.9) rotate(2.4deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.02) rotate(-0.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
   }
 }
 
 @keyframes auroraBubbleWordPop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.86);
+    transform: translate3d(0, 7px, 0) scale(0.68);
   }
-  62% {
+  54% {
     opacity: 1;
-    transform: translate3d(0, -1px, 0) scale(1.06);
+    transform: translate3d(0, -2px, 0) scale(1.18);
+  }
+  80% {
+    transform: translate3d(0, 0.5px, 0) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -2393,11 +2418,17 @@ html[data-aurora-view="now-playing"] body {
 
 .imessage-row {
   display: flex;
-  animation: auroraBubbleRise 230ms cubic-bezier(0.2, 1.28, 0.36, 1);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transform-origin: bottom right;
+  animation: auroraBubbleRise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .imessage-row.incoming {
   justify-content: flex-start;
+  transform-origin: bottom left;
+  animation-name: auroraBubbleIncomingRise;
+  animation-duration: 360ms;
 }
 
 .imessage-row.outgoing {
@@ -2414,6 +2445,28 @@ html[data-aurora-view="now-playing"] body {
   color: #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
   text-align: left;
+  will-change: transform;
+}
+
+.style-native.mode-card .imessage-bubble {
+  padding: 5px 10px;
+  border-radius: 13px;
+}
+
+.imessage-tail {
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 13px;
+  pointer-events: none;
+}
+
+.imessage-tail.is-left {
+  left: -5px;
+}
+
+.imessage-tail.is-right {
+  right: -5px;
 }
 
 .imessage-row.incoming .imessage-bubble {
@@ -2427,7 +2480,7 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .imessage-row.is-prev.outgoing {
-  opacity: 0.92;
+  opacity: 0.94;
 }
 
 .imessage-word-flow {
@@ -2439,13 +2492,21 @@ html[data-aurora-view="now-playing"] body {
 
 .imessage-word {
   display: inline-block;
-  animation: auroraBubbleWordPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: auroraBubbleWordPop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 180ms cubic-bezier(0.22, 1.35, 0.36, 1);
   will-change: transform, opacity;
 }
 
 .imessage-word.is-active-word {
   font-weight: 700;
   color: #ffffff;
+  transform: scale(1.07);
+}
+
+.style-native.is-static .imessage-row,
+.style-native.is-static .imessage-word {
+  animation: none !important;
+  transform: none !important;
 }
 
 /* Overlay Windows */

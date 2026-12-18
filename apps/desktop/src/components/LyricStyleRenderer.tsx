@@ -378,32 +378,38 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
-  // 10. NATIVE DESIGN (iMessage conversation thread — incoming bubble + word-by-word animated outgoing blue bubbles)
-  const visibleThread = [...frame.prevLines.slice(-1), ...(frame.line ? [frame.line] : [])];
+  // 10. NATIVE DESIGN (iMessage conversation thread — 3-bubble stack: incoming gray + outgoing blue bubbles with Verci spring bounce)
+  const visibleThread = [...frame.prevLines.slice(-2), ...(frame.line ? [frame.line] : [])];
   if (visibleThread.length < 3 && frame.nextLines.length > 0 && !frame.line) {
     visibleThread.push(...frame.nextLines.slice(0, 3 - visibleThread.length));
   }
   const nowClock = getCachedMinuteClock();
+  const isNativeStatic = reducedMotion || staticCard;
 
   return (
-    <div className={`lyric-stage style-native mode-${mode}`}>
+    <div
+      className={`lyric-stage style-native mode-${mode} ${
+        isNativeStatic ? "is-static" : ""
+      }`.trim()}
+    >
       <div className="imessage-thread">
         <div className="imessage-timestamp">Today {nowClock}</div>
         {visibleThread.map((item, idx) => {
           const isIncoming = idx === 0 && visibleThread.length > 1;
-          const isActive = frame.line && item.id === frame.line.id;
+          const isActive = Boolean(frame.line && item.id === frame.line.id);
+          const hasTail = isIncoming || isActive;
 
           return (
             <div
               key={item.id}
               className={`imessage-row ${isIncoming ? "incoming" : "outgoing"} ${
-                isActive ? "is-active has-tail" : "is-prev"
-              }`}
+                hasTail ? "has-tail" : ""
+              } ${isActive ? "is-active" : "is-prev"}`}
             >
               <div
                 className="imessage-bubble"
                 style={{
-                  fontSize: `${(mode === "card" ? 0.62 : 1.05) * Math.min(1.25, sizeScale)}rem`,
+                  fontSize: `${(mode === "card" ? 0.58 : 1.05) * Math.min(1.25, sizeScale)}rem`,
                 }}
               >
                 {isActive ? (
@@ -427,6 +433,25 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
                   </span>
                 ) : (
                   item.text
+                )}
+                {hasTail && (
+                  <svg
+                    className={`imessage-tail ${isIncoming ? "is-left" : "is-right"}`}
+                    viewBox="0 0 12 16"
+                    aria-hidden="true"
+                  >
+                    {isIncoming ? (
+                      <path
+                        d="M12 0C12 8.5 7 13.5 0 15.5C4.5 15.8 9.5 14.2 12 10.5V0Z"
+                        fill="rgba(44, 44, 46, 0.94)"
+                      />
+                    ) : (
+                      <path
+                        d="M0 0C0 8.5 5 13.5 12 15.5C7.5 15.8 2.5 14.2 0 10.5V0Z"
+                        fill="#007aff"
+                      />
+                    )}
+                  </svg>
                 )}
               </div>
             </div>
