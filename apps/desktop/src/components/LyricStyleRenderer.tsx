@@ -420,11 +420,12 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
                         w.active ||
                         w.index === 0 ||
                         staticCard;
-                      if (!shown) return null;
                       return (
                         <span
                           key={`${item.id}-w-${w.index}`}
-                          className={`imessage-word ${w.active ? "is-active-word" : ""}`}
+                          className={`imessage-word ${
+                            shown ? "is-revealed" : "is-pending-word"
+                          } ${w.active ? "is-active-word" : ""}`}
                         >
                           {w.text}
                         </span>
