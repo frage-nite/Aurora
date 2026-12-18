@@ -28,6 +28,7 @@ import { CornerBloomOverlay } from "./CornerBloomOverlay";
 import { SmoothLegacyStage } from "./SmoothLegacyStage";
 import { ConstellationStage } from "./ConstellationStage";
 import { FloralStage } from "./FloralStage";
+import { NativeDesignStage } from "./NativeDesignStage";
 
 interface RendererProps {
   styleId: LyricStyleId;
@@ -91,21 +92,6 @@ function renderSyntaxTokens(typed: string, accentFirst = false): React.ReactNode
 
 function renderLineWordsList(words: TimedWord[]): string {
   return words.map((w) => w.text).join(" ");
-}
-
-let cachedMinuteKey = -1;
-let cachedMinuteLabel = "12:00 PM";
-
-function getCachedMinuteClock(): string {
-  const minuteBucket = Math.floor(Date.now() / 60000);
-  if (minuteBucket !== cachedMinuteKey) {
-    cachedMinuteKey = minuteBucket;
-    cachedMinuteLabel = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
-  return cachedMinuteLabel;
 }
 
 export const LyricStyleRenderer: React.FC<RendererProps> = ({
@@ -267,6 +253,26 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
     );
   }
 
+  // 10. NATIVE DESIGN (id: "native_design") — Dedicated deterministic Verci message-thread stage
+  if (styleId === "native_design") {
+    return (
+      <NativeDesignStage
+        doc={doc}
+        positionMs={positionMs}
+        preferences={preferences}
+        palette={palette}
+        audioFeatures={audioFeatures}
+        mode={mode}
+        reducedMotion={reducedMotion}
+        autoPlayDemo={autoPlayDemo}
+        isPlaying={isPlaying}
+        playbackRate={playbackRate}
+        clockAnchorRef={clockAnchorRef}
+        audioFeaturesRef={audioFeaturesRef}
+      />
+    );
+  }
+
   const renderLegacyFrame = (
     _renderPosMs: number,
     frame: ActiveLyricFrame,
@@ -360,107 +366,21 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
   }
 
   // 8. BLOOM (id: "web" — 2-corner floral borders at Bottom-Left & Top-Right + codestyle_visual lyrics)
-  if (styleId === "web") {
-    const codeVisualStage = renderCodestyleStage(true, "is-bloom-code");
-    if (mode === "overlay") {
-      // Full-screen left-bottom & top-right flowers render on the Border window along the device bezel
-      return codeVisualStage;
-    }
-    return (
-      <>
-        <CornerBloomOverlay
-          mode={mode}
-          reducedMotion={reducedMotion}
-          beatPulse={smoothAudio.active ? smoothAudio.beatPulse : 0}
-        />
-        {codeVisualStage}
-      </>
-    );
+  const codeVisualStage = renderCodestyleStage(true, "is-bloom-code");
+  if (mode === "overlay") {
+    // Full-screen left-bottom & top-right flowers render on the Border window along the device bezel
+    return codeVisualStage;
   }
-
-  // 10. NATIVE DESIGN (iMessage conversation thread — 3-bubble stack: incoming gray + outgoing blue bubbles with Verci spring bounce)
-  const visibleThread = [...frame.prevLines.slice(-2), ...(frame.line ? [frame.line] : [])];
-  if (visibleThread.length < 3 && frame.nextLines.length > 0 && !frame.line) {
-    visibleThread.push(...frame.nextLines.slice(0, 3 - visibleThread.length));
-  }
-  const nowClock = getCachedMinuteClock();
-  const isNativeStatic = reducedMotion || staticCard;
-
   return (
-    <div
-      className={`lyric-stage style-native mode-${mode} ${
-        isNativeStatic ? "is-static" : ""
-      }`.trim()}
-    >
-      <div className="imessage-thread">
-        <div className="imessage-timestamp">Today {nowClock}</div>
-        {visibleThread.map((item, idx) => {
-          const isIncoming = idx === 0 && visibleThread.length > 1;
-          const isActive = Boolean(frame.line && item.id === frame.line.id);
-          const hasTail = isIncoming || isActive;
-
-          return (
-            <div
-              key={item.id}
-              className={`imessage-row ${isIncoming ? "incoming" : "outgoing"} ${
-                hasTail ? "has-tail" : ""
-              } ${isActive ? "is-active" : "is-prev"}`}
-            >
-              <div
-                className="imessage-bubble"
-                style={{
-                  fontSize: `${(mode === "card" ? 0.58 : 1.05) * Math.min(1.25, sizeScale)}rem`,
-                }}
-              >
-                {isActive ? (
-                  <span className="imessage-word-flow">
-                    {frame.words.map((w) => {
-                      const shown =
-                        w.passed ||
-                        w.active ||
-                        w.index === 0 ||
-                        staticCard;
-                      return (
-                        <span
-                          key={`${item.id}-w-${w.index}`}
-                          className={`imessage-word ${
-                            shown ? "is-revealed" : "is-pending-word"
-                          } ${w.active ? "is-active-word" : ""}`}
-                        >
-                          {w.text}
-                        </span>
-                      );
-                    })}
-                  </span>
-                ) : (
-                  item.text
-                )}
-                {hasTail && (
-                  <svg
-                    className={`imessage-tail ${isIncoming ? "is-left" : "is-right"}`}
-                    viewBox="0 0 12 16"
-                    aria-hidden="true"
-                  >
-                    {isIncoming ? (
-                      <path
-                        d="M12 0C12 8.5 7 13.5 0 15.5C4.5 15.8 9.5 14.2 12 10.5V0Z"
-                        fill="rgba(44, 44, 46, 0.94)"
-                      />
-                    ) : (
-                      <path
-                        d="M0 0C0 8.5 5 13.5 12 15.5C7.5 15.8 2.5 14.2 0 10.5V0Z"
-                        fill="#007aff"
-                      />
-                    )}
-                  </svg>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-    );
+    <>
+      <CornerBloomOverlay
+        mode={mode}
+        reducedMotion={reducedMotion}
+        beatPulse={smoothAudio.active ? smoothAudio.beatPulse : 0}
+      />
+      {codeVisualStage}
+    </>
+  );
   };
 
   if (staticCard) {
