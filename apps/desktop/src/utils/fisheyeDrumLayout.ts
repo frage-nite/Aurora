@@ -130,7 +130,7 @@ export function computeFisheyeDrumLayout(
     let opacity = 1;
     let fontWeight = 700;
     let isCutout = false;
-    let iconSizePx = 38 * effScale;
+    let iconSizePx = Math.round(fontSizeRem * 16 * 0.96);
 
     if (delta <= -2) {
       role = "far-top";
@@ -142,7 +142,6 @@ export function computeFisheyeDrumLayout(
       scale = 0.34;
       opacity = 0;
       fontWeight = 600;
-      iconSizePx = 22 * effScale;
     } else if (delta === -1) {
       role = "near-top";
       yPx = -(focalVisualH * 0.56 + 14 * effScale);
@@ -153,7 +152,6 @@ export function computeFisheyeDrumLayout(
       scale = 0.44;
       opacity = 0.84;
       fontWeight = 600;
-      iconSizePx = 28 * effScale;
     } else if (delta === 0) {
       role = "focal";
       yPx = 0;
@@ -165,7 +163,6 @@ export function computeFisheyeDrumLayout(
       opacity = 1;
       fontWeight = 700;
       isCutout = isLeadFlash;
-      iconSizePx = 38 * effScale;
     } else if (delta === 1) {
       role = "near-bottom";
       yPx = isLeadFlash
@@ -179,7 +176,6 @@ export function computeFisheyeDrumLayout(
       opacity = isLeadFlash ? 0 : 0.98;
       fontWeight = 800;
       isCutout = true;
-      iconSizePx = 30 * effScale;
     } else {
       role = "far-bottom";
       yPx = focalVisualH * 0.8 + 24 * effScale;
@@ -191,7 +187,6 @@ export function computeFisheyeDrumLayout(
       opacity = 0;
       fontWeight = 800;
       isCutout = true;
-      iconSizePx = 24 * effScale;
     }
 
     rows.push({

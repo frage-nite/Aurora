@@ -93,8 +93,7 @@ function measureVerciWord(
   const activePad = isActive ? 8 * effectiveScale : 2 * effectiveScale;
   const rowHeightPx = fontSizeRem * 16 * lineAdvanceRatio + activePad;
 
-  const iconScale = mode === "card" ? 0.88 : 0.9;
-  const iconSizePx = Math.max(12, Math.round(fontSizeRem * 16 * iconScale));
+  const iconSizePx = Math.max(12, Math.round(fontSizeRem * 16));
 
   return {
     fontSizeRem,

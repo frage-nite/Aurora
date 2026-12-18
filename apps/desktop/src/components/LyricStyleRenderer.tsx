@@ -338,7 +338,11 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
           >
             {withIcons && activeIconWord && (
               <span className="code-prefix-icon">
-                <KeywordIconBadge word={activeIconWord} active size={20 * sizeScale} />
+                <KeywordIconBadge
+                  word={activeIconWord}
+                  active
+                  size={Math.round((mode === "card" ? 1.45 : 1.9) * 16 * sizeScale)}
+                />
                 {chunk.chunkIndex % 2 === 1 && <span className="code-comment-slash">//</span>}
               </span>
             )}
