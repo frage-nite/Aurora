@@ -1,20 +1,22 @@
 import { ActiveLyricFrame, TimedWord } from "./wordSync";
 
 /**
- * Centralized timing and staging constants for the Verci-inspired
- * "Native Design" lyric message thread.
+ * Centralized timing and staging constants for the Verci "Native Design"
+ * lyric message thread recreation.
  */
 export const NATIVE_DESIGN_TIMING = {
-  /** Bubble entrance duration (soft upward settle + scale + blur resolve). */
-  entranceDurationMs: 320,
-  /** Word reveal ease-out duration inside the active bubble. */
-  wordRevealDurationMs: 180,
+  /** Bubble entrance duration (blur-in + angled stretch + settle). */
+  entranceDurationMs: 360,
+  /** Word pop-in duration inside the active bubble. */
+  wordRevealDurationMs: 240,
   /** Readable pause cadence between completed lines. */
   interLineDelayMs: 380,
-  /** Soft crossfade duration when transitioning between 3-line groups. */
+  /** Soft crossfade duration when transitioning between 4-line cycles. */
   groupCrossfadeMs: 650,
-  /** Number of messages staged per conversation group (1 incoming + 2 outgoing). */
-  groupSize: 3,
+  /** Cycle length: 1 incoming charcoal bubble + 3 outgoing electric-blue bubbles. */
+  cycleSize: 4,
+  /** Maximum bubbles visible in the rolling stack at once. */
+  maxVisibleBubbles: 3,
 } as const;
 
 export type NativeSenderRole = "incoming" | "outgoing";
@@ -30,9 +32,10 @@ export interface NativeBubbleItem {
 }
 
 /**
- * Computes the deterministic staged bubble list for the current lyric frame.
- * Groups lines into 3-message exchanges (incoming charcoal left, then two outgoing
- * electric-blue right) while preserving completed earlier bubbles in the group.
+ * Computes the deterministic rolling 3-bubble stack matching Verci's Native Design:
+ * - Line 0 of each 4-line cycle is an incoming charcoal bubble (left, left tail).
+ * - Lines 1..3 are outgoing electric-blue bubbles (right), pushing older bubbles up;
+ *   only the active bottom outgoing bubble displays the right tail.
  */
 export function computeNativeThreadBubbles(
   frame: ActiveLyricFrame,
@@ -40,38 +43,42 @@ export function computeNativeThreadBubbles(
 ): NativeBubbleItem[] {
   const activeLine = frame.line;
   if (!activeLine) {
-    return frame.nextLines.slice(0, NATIVE_DESIGN_TIMING.groupSize).map((line, idx) => ({
-      id: line.id,
-      text: line.text,
-      role: idx === 0 ? "incoming" : "outgoing",
-      hasTail: idx === 0 || idx === NATIVE_DESIGN_TIMING.groupSize - 1,
-      isActive: false,
-      isDimmed: false,
-      words: [],
-    }));
+    return frame.nextLines
+      .slice(0, NATIVE_DESIGN_TIMING.maxVisibleBubbles)
+      .map((line, idx) => ({
+        id: line.id,
+        text: line.text,
+        role: idx === 0 ? "incoming" : "outgoing",
+        hasTail: idx === 0 || idx === NATIVE_DESIGN_TIMING.maxVisibleBubbles - 1,
+        isActive: false,
+        isDimmed: false,
+        words: [],
+      }));
   }
 
-  const groupSize = NATIVE_DESIGN_TIMING.groupSize;
-  const posInGroup = frame.lineIndex % groupSize;
+  const cycleSize = NATIVE_DESIGN_TIMING.cycleSize;
+  const maxVisible = NATIVE_DESIGN_TIMING.maxVisibleBubbles;
+  const posInCycle = frame.lineIndex % cycleSize;
 
-  // Include completed lines from the current group; if at the start of a new group,
-  // keep the most recent outgoing line softly dimmed as a gentle group crossfade cue.
-  const prevInGroup =
-    posInGroup > 0 ? frame.prevLines.slice(-posInGroup) : frame.prevLines.slice(-1);
-
-  const threadLines = [...prevInGroup, activeLine];
+  // Keep up to (maxVisible - 1) prior lines from the current cycle, or 1 dimmed
+  // outgoing line at the start of a new cycle for a smooth group transition.
+  const prevCount = posInCycle === 0 ? 1 : Math.min(posInCycle, maxVisible - 1);
+  const prevLines = frame.prevLines.slice(-prevCount);
+  const threadLines = [...prevLines, activeLine];
 
   return threadLines.map((line, idx) => {
-    const isPrevGroupTail = posInGroup === 0 && prevInGroup.length > 0 && idx === 0;
     const isActive = line.id === activeLine.id;
-    const logicalSlot = isPrevGroupTail
-      ? groupSize - 1
-      : posInGroup === 0
-        ? 0
-        : idx;
+    const isPrevCycleDimmed = posInCycle === 0 && prevLines.length > 0 && idx === 0;
+    const offsetFromActive = threadLines.length - 1 - idx;
+    const lineCyclePos = (frame.lineIndex - offsetFromActive + cycleSize * 100) % cycleSize;
 
-    const role: NativeSenderRole = logicalSlot === 0 ? "incoming" : "outgoing";
-    const hasTail = role === "incoming" || isActive || isPrevGroupTail;
+    const role: NativeSenderRole = isPrevCycleDimmed
+      ? "outgoing"
+      : lineCyclePos === 0
+        ? "incoming"
+        : "outgoing";
+
+    const hasTail = role === "incoming" || isActive;
 
     return {
       id: line.id,
@@ -79,7 +86,7 @@ export function computeNativeThreadBubbles(
       role,
       hasTail,
       isActive,
-      isDimmed: isPrevGroupTail,
+      isDimmed: isPrevCycleDimmed,
       words: isActive
         ? frame.words.map((w) => ({
             ...w,

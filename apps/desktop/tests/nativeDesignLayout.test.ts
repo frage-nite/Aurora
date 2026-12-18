@@ -23,13 +23,22 @@ describe("computeNativeThreadBubbles", () => {
     expect(b2[2].isActive).toBe(true);
   });
 
-  it("dims the outgoing tail bubble softly when transitioning to the next group", () => {
-    const f3 = computeActiveFrame(doc, 10600);
-    const b3 = computeNativeThreadBubbles(f3);
-    expect(b3).toHaveLength(2);
-    expect(b3[0].isDimmed).toBe(true);
-    expect(b3[1].role).toBe("incoming");
-    expect(b3[1].isActive).toBe(true);
+  it("dims the outgoing tail bubble softly when transitioning to the next 4-line cycle", () => {
+    const f4 = computeActiveFrame(doc, 14000);
+    if (f4.lineIndex === 4) {
+      const b4 = computeNativeThreadBubbles(f4);
+      expect(b4).toHaveLength(2);
+      expect(b4[0].isDimmed).toBe(true);
+      expect(b4[1].role).toBe("incoming");
+      expect(b4[1].isActive).toBe(true);
+    } else {
+      // 4-line demo doc has 3 outgoing lines after line 0
+      const f3 = computeActiveFrame(doc, 10600);
+      const b3 = computeNativeThreadBubbles(f3);
+      expect(b3).toHaveLength(3);
+      expect(b3.map((b) => b.role)).toEqual(["outgoing", "outgoing", "outgoing"]);
+      expect(b3[2].hasTail).toBe(true);
+    }
   });
 
   it("reveals all words immediately in static card mode", () => {

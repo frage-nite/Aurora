@@ -192,7 +192,7 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
   const isStatic = reducedMotion || staticCard;
   const sizeScale =
     mode === "card" ? 0.5 : Math.min(1.25, (preferences.lyricSizePercent || 100) / 100);
-  const bubbleFontRem = (mode === "card" ? 1.16 : 1.18) * sizeScale;
+  const bubbleFontRem = (mode === "card" ? 1.12 : 1.12) * sizeScale;
 
   return (
     <div
