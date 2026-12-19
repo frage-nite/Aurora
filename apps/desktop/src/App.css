@@ -3079,11 +3079,12 @@ html[data-aurora-view="now-playing"] body {
 @keyframes auroraFisheyeLineEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 12px, -24px) scale(0.92);
+  }
+  42% {
+    opacity: 0;
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -3094,7 +3095,7 @@ html[data-aurora-view="now-playing"] body {
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -14px, -42px) scale(0.88);
+    transform: translate3d(0, -88px, -38px) scale(0.76);
   }
 }
 
@@ -3104,6 +3105,7 @@ html[data-aurora-view="now-playing"] body {
   height: 100%;
   overflow: visible;
   pointer-events: none;
+  contain: layout style;
 }
 
 .fisheye-drum-3d {
@@ -3112,6 +3114,7 @@ html[data-aurora-view="now-playing"] body {
   height: 100%;
   transform-style: preserve-3d;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .fisheye-drum-layer {
@@ -3119,15 +3122,15 @@ html[data-aurora-view="now-playing"] body {
   inset: 0;
   transform-style: preserve-3d;
   pointer-events: none;
+  will-change: transform, opacity;
 }
 
 .fisheye-drum-layer.is-current {
-  animation: auroraFisheyeLineEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: auroraFisheyeLineEnter 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .fisheye-drum-layer.is-exiting {
-  animation: auroraFisheyeLineExit 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity;
+  animation: auroraFisheyeLineExit 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .fisheye-drum-slot {
@@ -3137,20 +3140,16 @@ html[data-aurora-view="now-playing"] body {
   white-space: nowrap;
   transform-style: preserve-3d;
   will-change: transform, opacity;
-  transition:
-    transform 250ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  backface-visibility: hidden;
 }
 
-@keyframes auroraFisheyeEcho {
-  0% {
-    opacity: 0.34;
-    transform: translate3d(-4px, 0, -8px) scaleX(1.18) scaleY(0.94);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
-  }
+.fisheye-drum-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .fisheye-drum-word-wrap {
@@ -3166,14 +3165,15 @@ html[data-aurora-view="now-playing"] body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-weight: 700;
   letter-spacing: -0.032em;
   line-height: 0.94;
-  color: rgba(255, 255, 255, 0.72);
-  filter: blur(1.4px);
+  padding: 0 7px 2px;
+  color: rgba(255, 255, 255, 0.58);
   pointer-events: none;
   white-space: nowrap;
   will-change: transform, opacity;
-  animation: auroraFisheyeEcho 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  backface-visibility: hidden;
 }
 
 .fisheye-drum-inline {
@@ -3186,6 +3186,7 @@ html[data-aurora-view="now-playing"] body {
 .fisheye-drum-word {
   position: relative;
   display: inline-block;
+  font-weight: 700;
   letter-spacing: -0.032em;
   line-height: 0.94;
   padding: 0 7px 2px;
@@ -3194,32 +3195,35 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .fisheye-drum-word.is-plain {
-  text-shadow: 0 6px 22px rgba(0, 0, 0, 0.34);
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
 
-.fisheye-drum-word.is-cutout {
+.fisheye-drum-word.is-cutout-overlay {
+  position: absolute;
+  inset: 0;
   text-shadow: none;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.fisheye-drum-stage .keyword-badge.is-active {
+  animation: none;
 }
 
 .fisheye-drum-stage.is-reduced-motion .fisheye-drum-slot,
 .fisheye-drum-stage.is-reduced-motion .fisheye-drum-word,
 .fisheye-drum-stage.is-reduced-motion .fisheye-drum-layer,
 .fisheye-drum-stage.is-reduced-motion .fisheye-drum-echo,
+.fisheye-drum-stage.is-reduced-motion .fisheye-drum-icon-wrap,
 .fisheye-drum-stage.is-reduced-motion .keyword-badge {
   animation: none !important;
-  transition-duration: 0.01ms !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fisheye-drum-slot,
-  .fisheye-drum-word {
-    transition-duration: 0.01ms !important;
-  }
-
   .fisheye-drum-layer.is-current,
   .fisheye-drum-layer.is-exiting,
-  .fisheye-drum-echo,
   .fisheye-drum-stage .keyword-badge.is-active {
     animation: none !important;
   }

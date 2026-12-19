@@ -34,8 +34,194 @@ export interface FisheyeDrumLayout {
   rows: FisheyeDrumRow[];
 }
 
+export interface FisheyeContinuousPose {
+  yPx: number;
+  zPx: number;
+  rotateXDeg: number;
+  skewXDeg: number;
+  tiltDeg: number;
+  scale: number;
+  opacity: number;
+  cutoutOpacity: number;
+}
+
 const CUTOUT_TILT_PATTERN = [-2.1, 1.75, -1.45, 1.95, -1.6, 1.35];
 const FOCAL_TILT_PATTERN = [-0.7, 0.55, -0.45, 0.65, -0.5, 0.45];
+
+export function computeFisheyeEffScale(
+  sizeScale: number,
+  mode: FisheyeStageMode
+): number {
+  return mode === "hero"
+    ? Math.min(sizeScale, 1.12)
+    : mode === "card"
+      ? Math.min(sizeScale, 0.41)
+      : sizeScale;
+}
+
+export function getFisheyeWordBaseRem(
+  text: string,
+  effScale: number
+): number {
+  return Number((4.65 * effScale * lengthAttenuation(text)).toFixed(3));
+}
+
+export function getFisheyeWordVisualHeight(
+  text: string,
+  effScale: number
+): number {
+  return 4.65 * effScale * lengthAttenuation(text) * 16 * 0.94;
+}
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/**
+ * Evaluates a smooth continuous spherical barrel pose for fractional `delta = wordIndex - scrollPos`.
+ * Drives locked 60/120fps spring transitions directly on GPU compositor refs with zero snapping.
+ */
+export function sampleFisheyeContinuousPose(
+  delta: number,
+  focalVisualH: number,
+  effScale: number,
+  wordIndex: number,
+  leadFlashMix: number
+): FisheyeContinuousPose {
+  const safeIdx = Math.max(0, wordIndex);
+  const tiltSign = CUTOUT_TILT_PATTERN[safeIdx % CUTOUT_TILT_PATTERN.length];
+  const focalTilt = FOCAL_TILT_PATTERN[safeIdx % FOCAL_TILT_PATTERN.length];
+
+  const knots: ReadonlyArray<{
+    d: number;
+    y: number;
+    z: number;
+    rx: number;
+    sk: number;
+    tl: number;
+    sc: number;
+    op: number;
+  }> = [
+    {
+      d: -2,
+      y: -(focalVisualH * 0.76 + 32 * effScale),
+      z: -80,
+      rx: 36,
+      sk: -8.5,
+      tl: 0,
+      sc: 0.32,
+      op: 0,
+    },
+    {
+      d: -1,
+      y: -(focalVisualH * 0.56 + 14 * effScale),
+      z: -26,
+      rx: 24,
+      sk: -7,
+      tl: 0,
+      sc: 0.44,
+      op: 0.84,
+    },
+    {
+      d: 0,
+      y: 0,
+      z: 32,
+      rx: 0,
+      sk: 0,
+      tl: lerp(focalTilt, tiltSign * 0.85, leadFlashMix),
+      sc: 1.0,
+      op: 1,
+    },
+    {
+      d: 1,
+      y: lerp(
+        focalVisualH * 0.52 + 16 * effScale,
+        focalVisualH * 0.78 + 20 * effScale,
+        leadFlashMix
+      ),
+      z: lerp(-24, -58, leadFlashMix),
+      rx: lerp(-31, -38, leadFlashMix),
+      sk: 0,
+      tl: tiltSign,
+      sc: lerp(0.46, 0.38, leadFlashMix),
+      op: lerp(0.98, 0, leadFlashMix),
+    },
+    {
+      d: 2,
+      y: focalVisualH * 0.82 + 28 * effScale,
+      z: -80,
+      rx: -40,
+      sk: 0,
+      tl: tiltSign,
+      sc: 0.3,
+      op: 0,
+    },
+  ];
+
+  if (delta <= knots[0].d) {
+    const k = knots[0];
+    return {
+      yPx: k.y,
+      zPx: k.z,
+      rotateXDeg: k.rx,
+      skewXDeg: k.sk,
+      tiltDeg: k.tl,
+      scale: k.sc,
+      opacity: 0,
+      cutoutOpacity: 0,
+    };
+  }
+  if (delta >= knots[knots.length - 1].d) {
+    const k = knots[knots.length - 1];
+    return {
+      yPx: k.y,
+      zPx: k.z,
+      rotateXDeg: k.rx,
+      skewXDeg: k.sk,
+      tiltDeg: k.tl,
+      scale: k.sc,
+      opacity: 0,
+      cutoutOpacity: 1,
+    };
+  }
+
+  let seg = 0;
+  for (let i = 0; i < knots.length - 1; i++) {
+    if (delta >= knots[i].d && delta <= knots[i + 1].d) {
+      seg = i;
+      break;
+    }
+  }
+  const a = knots[seg];
+  const b = knots[seg + 1];
+  const t = clamp01((delta - a.d) / (b.d - a.d));
+  // Subtle blended linear/smoothstep keeps barrel momentum continuous across knot boundaries
+  const u = t * 0.72 + t * t * (3 - 2 * t) * 0.28;
+
+  const baseCutout = smoothstep(0.2, 0.48, delta);
+  const focalLeadMix =
+    wordIndex === 0 ? leadFlashMix * (1 - smoothstep(0.0, 0.55, Math.abs(delta))) : 0;
+
+  return {
+    yPx: lerp(a.y, b.y, u),
+    zPx: lerp(a.z, b.z, u),
+    rotateXDeg: lerp(a.rx, b.rx, u),
+    skewXDeg: lerp(a.sk, b.sk, u),
+    tiltDeg: lerp(a.tl, b.tl, u),
+    scale: lerp(a.sc, b.sc, u),
+    opacity: lerp(a.op, b.op, u),
+    cutoutOpacity: Math.max(baseCutout, focalLeadMix),
+  };
+}
 
 function lengthAttenuation(text: string): number {
   const len = text.trim().length;
