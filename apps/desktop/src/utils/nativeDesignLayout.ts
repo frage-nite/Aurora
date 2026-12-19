@@ -1,21 +1,21 @@
 import { ActiveLyricFrame, TimedWord } from "./wordSync";
 
 /**
- * Centralized timing and staging constants for the Verci "Native Design"
- * lyric message thread recreation.
+ * Centralized timing and staging constants measured from 30fps captures
+ * of Verci's "Native Design" style.
  */
 export const NATIVE_DESIGN_TIMING = {
-  /** Bubble entrance duration (blur-in + angled stretch + settle). */
-  entranceDurationMs: 360,
+  /** Underdamped bubble entrance (blur-in + angled stretch + recoil settle). */
+  entranceDurationMs: 520,
   /** Word pop-in duration inside the active bubble. */
-  wordRevealDurationMs: 240,
-  /** Readable pause cadence between completed lines. */
-  interLineDelayMs: 380,
+  wordRevealDurationMs: 260,
+  /** Vertical push-up transition for older bubbles when a new bubble lands. */
+  pushUpDurationMs: 420,
   /** Soft crossfade duration when transitioning between 4-line cycles. */
-  groupCrossfadeMs: 650,
+  groupCrossfadeMs: 560,
   /** Cycle length: 1 incoming charcoal bubble + 3 outgoing electric-blue bubbles. */
   cycleSize: 4,
-  /** Maximum bubbles visible in the rolling stack at once. */
+  /** Core visible bubbles before a pushed bubble fades out at the top edge. */
   maxVisibleBubbles: 3,
 } as const;
 
@@ -28,14 +28,20 @@ export interface NativeBubbleItem {
   hasTail: boolean;
   isActive: boolean;
   isDimmed: boolean;
+  /** True for the oldest bubble being pushed out through the top fade mask. */
+  isExitingTop: boolean;
+  /** 0 = bottom active bubble, 1 = immediately above, 2 = higher, 3 = exiting top. */
+  slotFromBottom: number;
   words: TimedWord[];
 }
 
 /**
- * Computes the deterministic rolling 3-bubble stack matching Verci's Native Design:
+ * Computes the deterministic rolling bubble stack matching Verci's Native Design:
  * - Line 0 of each 4-line cycle is an incoming charcoal bubble (left, left tail).
  * - Lines 1..3 are outgoing electric-blue bubbles (right), pushing older bubbles up;
- *   only the active bottom outgoing bubble displays the right tail.
+ *   only the active bottom outgoing bubble shows a right tail.
+ * - At the start of a new cycle, prior cycle bubbles dim smoothly as the new incoming
+ *   charcoal bubble rises in from bottom-left.
  */
 export function computeNativeThreadBubbles(
   frame: ActiveLyricFrame,
@@ -45,32 +51,44 @@ export function computeNativeThreadBubbles(
   if (!activeLine) {
     return frame.nextLines
       .slice(0, NATIVE_DESIGN_TIMING.maxVisibleBubbles)
-      .map((line, idx) => ({
-        id: line.id,
-        text: line.text,
-        role: idx === 0 ? "incoming" : "outgoing",
-        hasTail: idx === 0 || idx === NATIVE_DESIGN_TIMING.maxVisibleBubbles - 1,
-        isActive: false,
-        isDimmed: false,
-        words: [],
-      }));
+      .map((line, idx, arr) => {
+        const isLast = idx === arr.length - 1;
+        const role: NativeSenderRole = idx === 0 ? "incoming" : "outgoing";
+        return {
+          id: line.id,
+          text: line.text,
+          role,
+          hasTail: role === "incoming" || isLast,
+          isActive: false,
+          isDimmed: false,
+          isExitingTop: false,
+          slotFromBottom: arr.length - 1 - idx,
+          words: [],
+        };
+      });
   }
 
   const cycleSize = NATIVE_DESIGN_TIMING.cycleSize;
   const maxVisible = NATIVE_DESIGN_TIMING.maxVisibleBubbles;
   const posInCycle = frame.lineIndex % cycleSize;
 
-  // Keep up to (maxVisible - 1) prior lines from the current cycle, or 1 dimmed
-  // outgoing line at the start of a new cycle for a smooth group transition.
-  const prevCount = posInCycle === 0 ? 1 : Math.min(posInCycle, maxVisible - 1);
+  // Keep up to maxVisible prior lines so the oldest pushed bubble stays mounted
+  // long enough to glide up and dissolve softly through the top fade mask.
+  const prevCount =
+    posInCycle === 0
+      ? Math.min(2, frame.prevLines.length)
+      : Math.min(posInCycle, maxVisible);
   const prevLines = frame.prevLines.slice(-prevCount);
   const threadLines = [...prevLines, activeLine];
 
   return threadLines.map((line, idx) => {
     const isActive = line.id === activeLine.id;
-    const isPrevCycleDimmed = posInCycle === 0 && prevLines.length > 0 && idx === 0;
-    const offsetFromActive = threadLines.length - 1 - idx;
-    const lineCyclePos = (frame.lineIndex - offsetFromActive + cycleSize * 100) % cycleSize;
+    const slotFromBottom = threadLines.length - 1 - idx;
+    const lineCyclePos =
+      (frame.lineIndex - slotFromBottom + cycleSize * 100) % cycleSize;
+
+    const isPrevCycleDimmed =
+      posInCycle === 0 && !isActive;
 
     const role: NativeSenderRole = isPrevCycleDimmed
       ? "outgoing"
@@ -78,7 +96,15 @@ export function computeNativeThreadBubbles(
         ? "incoming"
         : "outgoing";
 
-    const hasTail = role === "incoming" || isActive;
+    const isExitingTop =
+      !isPrevCycleDimmed && slotFromBottom >= maxVisible;
+
+    // Verci shows left tail on incoming bubbles and right tail ONLY on the active
+    // bottom outgoing bubble (or the dimmed outgoing tail right as a new cycle starts).
+    const hasTail =
+      role === "incoming" ||
+      isActive ||
+      (isPrevCycleDimmed && slotFromBottom === 1);
 
     return {
       id: line.id,
@@ -87,6 +113,8 @@ export function computeNativeThreadBubbles(
       hasTail,
       isActive,
       isDimmed: isPrevCycleDimmed,
+      isExitingTop,
+      slotFromBottom,
       words: isActive
         ? frame.words.map((w) => ({
             ...w,

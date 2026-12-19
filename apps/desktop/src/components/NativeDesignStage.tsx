@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AudioFeatures,
   LyricsDocument,
@@ -36,25 +36,27 @@ const SHARED_NATIVE_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
 let cachedMinuteKey = -1;
-let cachedMinuteLabel = "12:00 PM";
+let cachedMinuteTime = "00:00";
 
-function getCachedMinuteClock(): string {
+function getCached24hClock(): string {
   const minuteBucket = Math.floor(Date.now() / 60000);
   if (minuteBucket !== cachedMinuteKey) {
     cachedMinuteKey = minuteBucket;
-    cachedMinuteLabel = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    cachedMinuteTime = `${hh}:${mm}`;
   }
-  return cachedMinuteLabel;
+  return cachedMinuteTime;
 }
 
 /**
- * Dedicated deterministic VSync stage for Verci-inspired "Native Design":
- * - Upper-middle alternating charcoal incoming & electric-blue outgoing capsules
- * - Pre-sized active bubble preventing reflow while words reveal left-to-right
- * - Soft restrained ease-out bubble entrance and gentle group transitions
+ * Carbon-copy VSync stage for Verci's "Native Design":
+ * - Fixed-width alternating column so left charcoal & right electric-blue capsules
+ *   stay anchored to their sender edges regardless of bubble count
+ * - Bottom-anchored FLIP slot glides so older bubbles smoothly push upward on GPU
+ * - Underdamped angled blur-in bubble entrance with recoil settle
+ * - Pre-sized active bubble preventing reflow while words pop in left-to-right
  */
 export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
   doc,
@@ -109,6 +111,8 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
 
   const [renderPosMs, setRenderPosMs] = useState(initialPos);
   const lastCommitKeyRef = useRef("");
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevTopsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     const nowPerf = typeof performance !== "undefined" ? performance.now() : 0;
@@ -126,6 +130,7 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
     pllRef.current.smoothedPosMs = pos;
     pllRef.current.lastFramePerf = nowPerf;
     lastCommitKeyRef.current = "";
+    prevTopsRef.current.clear();
     setRenderPosMs(pos);
   }, [doc.trackKey, doc.kind, doc.lines.length, reducedMotion, autoPlayDemo, staticCard, positionMs]);
 
@@ -183,16 +188,78 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
   }, [mode, reducedMotion, staticCard]);
 
   const frame = computeActiveFrame(doc, renderPosMs);
-  if (frame.isIntro || frame.isInstrumentalGap) {
+  const bubbles = useMemo(
+    () =>
+      frame.isIntro || frame.isInstrumentalGap
+        ? []
+        : computeNativeThreadBubbles(frame, staticCard),
+    [
+      frame.isIntro,
+      frame.isInstrumentalGap,
+      frame.lineIndex,
+      frame.activeWordIndex,
+      frame.line?.id,
+      frame.prevLines.length,
+      frame.words,
+      staticCard,
+    ]
+  );
+
+  // Smooth GPU FLIP push-up for existing bubbles whenever a new line arrives below
+  useLayoutEffect(() => {
+    if (reducedMotion || staticCard) {
+      prevTopsRef.current.clear();
+      return;
+    }
+
+    const nextTops = new Map<string, number>();
+    const anims: Array<() => void> = [];
+
+    for (const item of bubbles) {
+      const el = rowRefs.current.get(item.id);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      nextTops.set(item.id, rect.top);
+
+      if (!item.isActive) {
+        const oldTop = prevTopsRef.current.get(item.id);
+        if (oldTop !== undefined) {
+          const dy = oldTop - rect.top;
+          if (Math.abs(dy) > 1.5 && Math.abs(dy) < 160) {
+            el.style.transition = "none";
+            el.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
+            anims.push(() => {
+              el.style.transition = `transform ${NATIVE_DESIGN_TIMING.pushUpDurationMs}ms cubic-bezier(0.22, 1.18, 0.36, 1), opacity ${NATIVE_DESIGN_TIMING.groupCrossfadeMs}ms ease-out, filter ${NATIVE_DESIGN_TIMING.groupCrossfadeMs}ms ease-out`;
+              el.style.transform = "translate3d(0, 0, 0)";
+            });
+          }
+        }
+      }
+    }
+
+    prevTopsRef.current = nextTops;
+
+    if (anims.length > 0) {
+      const raf = requestAnimationFrame(() => {
+        for (const run of anims) run();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [frame.line?.id, reducedMotion, staticCard]);
+
+  if (frame.isIntro || frame.isInstrumentalGap || bubbles.length === 0) {
     return null;
   }
 
-  const bubbles = computeNativeThreadBubbles(frame, staticCard);
-  const nowClock = getCachedMinuteClock();
+  const nowTime = getCached24hClock();
   const isStatic = reducedMotion || staticCard;
   const sizeScale =
-    mode === "card" ? 0.5 : Math.min(1.25, (preferences.lyricSizePercent || 100) / 100);
-  const bubbleFontRem = (mode === "card" ? 1.12 : 1.12) * sizeScale;
+    mode === "card" ? 0.5 : Math.min(1.22, (preferences.lyricSizePercent || 100) / 100);
+  const bubbleFontRem = (mode === "card" ? 1.12 : 1.18) * sizeScale;
+
+  // Hide timestamp softly once the rolling stack fills to 3+ messages (like Verci)
+  const visibleActiveCount = bubbles.filter((b) => !b.isDimmed && !b.isExitingTop).length;
+  const showTimestamp = visibleActiveCount <= 2;
 
   return (
     <div
@@ -208,63 +275,85 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
       }
     >
       <div className="imessage-thread">
-        <div className="imessage-timestamp">Today {nowClock}</div>
-        {bubbles.map((item) => (
-          <div
-            key={item.id}
-            className={`imessage-row ${item.role} ${
-              item.hasTail ? "has-tail" : ""
-            } ${item.isActive ? "is-active" : "is-prev"} ${
-              item.isDimmed ? "is-dimmed" : ""
-            }`.trim()}
-          >
-            <div
-              className="imessage-bubble"
-              style={{ fontSize: `${bubbleFontRem.toFixed(3)}rem` }}
-            >
-              {item.isActive ? (
-                <span className="imessage-word-flow">
-                  {item.words.map((w) => {
-                    const shown = w.passed || w.active || w.index === 0 || staticCard;
-                    return (
-                      <span
-                        key={`${item.id}-w-${w.index}`}
-                        className={`imessage-word ${
-                          shown ? "is-revealed" : "is-pending-word"
-                        } ${w.active ? "is-active-word" : ""}`.trim()}
-                      >
-                        {w.text}
-                      </span>
-                    );
-                  })}
-                </span>
-              ) : (
-                item.text
-              )}
-              {item.hasTail && (
-                <svg
-                  className={`imessage-tail ${
-                    item.role === "incoming" ? "is-left" : "is-right"
-                  }`}
-                  viewBox="0 0 12 16"
-                  aria-hidden="true"
+        <div
+          className={`imessage-timestamp ${
+            showTimestamp ? "is-visible" : "is-hidden"
+          }`}
+        >
+          <strong>Today</strong> {nowTime}
+        </div>
+        <div
+          className={`imessage-stack-viewport ${
+            visibleActiveCount >= 3 ? "has-top-fade" : ""
+          }`.trim()}
+        >
+          {bubbles.map((item) => {
+            const isEntering = item.isActive && !isStatic;
+            return (
+              <div
+                key={item.id}
+                ref={(node) => {
+                  if (node) rowRefs.current.set(item.id, node);
+                  else rowRefs.current.delete(item.id);
+                }}
+                className={`imessage-row ${item.role} ${
+                  item.isActive ? "is-active" : "is-prev"
+                } ${item.isDimmed ? "is-dimmed" : ""} ${
+                  item.isExitingTop ? "is-exiting-top" : ""
+                }`.trim()}
+              >
+                <div
+                  className={`imessage-bubble ${isEntering ? "is-entering" : ""} ${
+                    item.hasTail ? "has-tail" : ""
+                  }`.trim()}
+                  style={{ fontSize: `${bubbleFontRem.toFixed(3)}rem` }}
                 >
-                  {item.role === "incoming" ? (
-                    <path
-                      d="M12 0C12 8.5 7 13.5 0 15.5C4.5 15.8 9.5 14.2 12 10.5V0Z"
-                      fill="#17191E"
-                    />
+                  {item.isActive ? (
+                    <span className="imessage-word-flow">
+                      {item.words.map((w) => {
+                        const shown =
+                          w.passed || w.active || w.index === 0 || staticCard;
+                        return (
+                          <span
+                            key={`${item.id}-w-${w.index}`}
+                            className={`imessage-word ${
+                              shown ? "is-revealed" : "is-pending-word"
+                            } ${w.active ? "is-active-word" : ""}`.trim()}
+                          >
+                            {w.text}
+                          </span>
+                        );
+                      })}
+                    </span>
                   ) : (
-                    <path
-                      d="M0 0C0 8.5 5 13.5 12 15.5C7.5 15.8 2.5 14.2 0 10.5V0Z"
-                      fill="#0788F5"
-                    />
+                    item.text
                   )}
-                </svg>
-              )}
-            </div>
-          </div>
-        ))}
+                  {item.hasTail && (
+                    <svg
+                      className={`imessage-tail ${
+                        item.role === "incoming" ? "is-left" : "is-right"
+                      }`}
+                      viewBox="0 0 16 18"
+                      aria-hidden="true"
+                    >
+                      {item.role === "incoming" ? (
+                        <path
+                          d="M15.5 0C15.5 9.2 9.4 15.2 0.8 17.4C0.1 17.6 0 16.9 0.5 16.4C4.2 12.6 5.9 7.8 6.4 0Z"
+                          fill="#202227"
+                        />
+                      ) : (
+                        <path
+                          d="M0.5 0C0.5 9.2 6.6 15.2 15.2 17.4C15.9 17.6 16 16.9 15.5 16.4C11.8 12.6 10.1 7.8 9.6 0Z"
+                          fill="#0685F3"
+                        />
+                      )}
+                    </svg>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
