@@ -7,8 +7,8 @@ import { ActiveLyricFrame, TimedWord } from "./wordSync";
 export const NATIVE_DESIGN_TIMING = {
   /** Underdamped bubble entrance (blur-in + angled stretch + recoil settle). */
   entranceDurationMs: 520,
-  /** Word pop-in duration inside the active bubble. */
-  wordRevealDurationMs: 260,
+  /** Word rise + blur-pull + lingering swell duration measured at 60fps in Verci. */
+  wordRevealDurationMs: 380,
   /** Vertical push-up transition for older bubbles when a new bubble lands. */
   pushUpDurationMs: 420,
   /** Soft crossfade duration when transitioning between 4-line cycles. */
