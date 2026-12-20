@@ -2330,36 +2330,36 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .style-codestyle.is-bloom-code .code-live-line {
-  color: #ede2fc;
+  color: #ffffff;
   text-shadow:
-    0 2px 10px rgba(24, 12, 40, 0.55),
-    0 0 18px rgba(196, 181, 253, 0.34);
+    0 2px 10px rgba(18, 10, 32, 0.55),
+    0 0 18px rgba(189, 165, 213, 0.34);
 }
 
 .style-codestyle.is-bloom-code .code-ghost-line {
-  color: #d8c6f2;
+  color: #ffffff;
 }
 
 .style-codestyle.is-bloom-code .code-ident-token {
-  color: #ede2fc;
+  color: #ffffff;
 }
 
 .style-codestyle.is-bloom-code .code-kw-token {
-  color: #a7c4a9;
-  text-shadow: 0 0 12px rgba(159, 184, 160, 0.28);
+  color: #bda5d5;
+  text-shadow: 0 0 14px rgba(189, 165, 213, 0.36);
 }
 
 .style-codestyle.is-bloom-code .code-punct-token {
-  color: rgba(186, 152, 244, 0.88);
+  color: rgba(189, 165, 213, 0.86);
 }
 
 .style-codestyle.is-bloom-code .code-comment-slash {
-  color: rgba(167, 196, 169, 0.66);
+  color: rgba(189, 165, 213, 0.62);
 }
 
 .style-codestyle.is-bloom-code .code-red-block {
-  background: linear-gradient(180deg, #c084fc 0%, #8b4cb8 100%);
-  box-shadow: 0 0 14px rgba(168, 85, 247, 0.82);
+  background: #bda5d5;
+  box-shadow: 0 0 14px rgba(189, 165, 213, 0.82);
 }
 
 @keyframes auroraBloomSway {
