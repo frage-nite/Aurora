@@ -2243,6 +2243,10 @@ html[data-aurora-view="now-playing"] body {
   z-index: 4;
 }
 
+.bloom-corner-layer.mode-hero.is-ascii-bloom {
+  opacity: 0.82;
+}
+
 .bloom-corner-slot {
   position: absolute;
   pointer-events: none;

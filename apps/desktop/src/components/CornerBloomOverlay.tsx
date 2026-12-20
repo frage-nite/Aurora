@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from "react";
 import bloomCornerBl from "../assets/bloom_corner_bl.png";
 import {
-  AmbientSakuraState,
-  CornerBoxRect,
-  createInitialAmbientSakura,
-  drawWavingCornerFlower,
-  stepAndDrawAmbientSakura,
-} from "../utils/sakuraLiveMotion";
+  AsciiAmbientState,
+  AsciiCornerRect,
+  AsciiFlowerGrid,
+  buildAsciiFlowerGridFromImage,
+  createInitialAsciiAmbient,
+  drawAnimatedAsciiCornerFlower,
+  stepAndDrawAsciiAmbient,
+} from "../utils/asciiFlowerEngine";
 
 interface CornerBloomOverlayProps {
   mode: "screen-border" | "hero" | "card";
@@ -17,10 +19,36 @@ interface CornerBloomOverlayProps {
 const FLOWER_BLEED_X = 18;
 const FLOWER_BLEED_Y = 14;
 
+const GRID_DENSITY_BY_MODE: Record<
+  CornerBloomOverlayProps["mode"],
+  { cols: number; rows: number }
+> = {
+  "screen-border": { cols: 112, rows: 36 },
+  hero: { cols: 90, rows: 29 },
+  card: { cols: 50, rows: 16 },
+};
+
+const gridCache = new Map<string, AsciiFlowerGrid>();
+
+function getOrBuildGrid(
+  img: HTMLImageElement,
+  cols: number,
+  rows: number
+): AsciiFlowerGrid | null {
+  const key = `${cols}x${rows}`;
+  const cached = gridCache.get(key);
+  if (cached) return cached;
+  const built = buildAsciiFlowerGridFromImage(img, cols, rows);
+  if (built) {
+    gridCache.set(key, built);
+  }
+  return built;
+}
+
 /**
- * Renders the background-removed sakura floral clusters exclusively on two diagonal
- * corners (left-bottom and right-upper, rotated 180deg), animated like a live
- * wallpaper in hero/border views and static crisp cutouts in cards/reduced-motion.
+ * Recreates the exact lavender rose & sage-leaf corner clusters in high-detail animated ASCII art
+ * (directional contour strokes, density shading, breeze shimmer, drifting ASCII petals, and sparkles)
+ * on bottom-left and top-right (rotated 180deg) bezel corners.
  */
 export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
   mode,
@@ -28,7 +56,6 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
   beatPulse = 0,
 }) => {
   const animateLive = !reducedMotion && (mode === "screen-border" || mode === "hero");
-  const beatScale = reducedMotion ? 1 : 1 + Math.min(1, Math.max(0, beatPulse)) * 0.032;
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const slotBlRef = useRef<HTMLDivElement | null>(null);
@@ -40,23 +67,64 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
   beatPulseRef.current = reducedMotion ? 0 : Math.min(1, Math.max(0, beatPulse));
 
   useEffect(() => {
-    if (!animateLive) {
-      return;
-    }
-
     let cancelled = false;
     let rafId = 0;
-    let flowerImg: HTMLImageElement | null = null;
-    let ambientState: AmbientSakuraState | null = null;
+    let flowerGrid: AsciiFlowerGrid | null = null;
+    let ambientState: AsciiAmbientState | null = null;
     let layerW = 0;
     let layerH = 0;
-    let blRect: CornerBoxRect | null = null;
-    let trRect: CornerBoxRect | null = null;
+    let blRect: AsciiCornerRect | null = null;
+    let trRect: AsciiCornerRect | null = null;
     let canvasSizes = {
       blW: 0,
       blH: 0,
       trW: 0,
       trH: 0,
+    };
+
+    const density = GRID_DENSITY_BY_MODE[mode];
+
+    const renderCorners = (timeSec: number, beat: number, staticFrame: boolean) => {
+      if (!flowerGrid) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (canvasSizes.blW > 0) {
+        const blCtx = canvasBlRef.current?.getContext("2d");
+        if (blCtx) {
+          blCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawAnimatedAsciiCornerFlower(
+            blCtx,
+            flowerGrid,
+            canvasSizes.blW,
+            canvasSizes.blH,
+            FLOWER_BLEED_X,
+            FLOWER_BLEED_Y,
+            "bl",
+            timeSec,
+            beat,
+            staticFrame
+          );
+        }
+      }
+
+      if (canvasSizes.trW > 0) {
+        const trCtx = canvasTrRef.current?.getContext("2d");
+        if (trCtx) {
+          trCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawAnimatedAsciiCornerFlower(
+            trCtx,
+            flowerGrid,
+            canvasSizes.trW,
+            canvasSizes.trH,
+            FLOWER_BLEED_X,
+            FLOWER_BLEED_Y,
+            "tr",
+            timeSec,
+            beat,
+            staticFrame
+          );
+        }
+      }
     };
 
     const syncGeometry = () => {
@@ -69,7 +137,7 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
       layerH = Math.max(1, lr.height);
 
       const amb = ambientCanvasRef.current;
-      if (amb) {
+      if (amb && animateLive) {
         const targetW = Math.max(1, Math.round(layerW * dpr));
         const targetH = Math.max(1, Math.round(layerH * dpr));
         if (amb.width !== targetW || amb.height !== targetH) {
@@ -78,7 +146,7 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
         }
       }
 
-      const measureRelative = (slot: HTMLDivElement | null): CornerBoxRect | null => {
+      const measureRelative = (slot: HTMLDivElement | null): AsciiCornerRect | null => {
         if (!slot) return null;
         const r = slot.getBoundingClientRect();
         return {
@@ -92,7 +160,7 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
       blRect = measureRelative(slotBlRef.current);
       trRect = measureRelative(slotTrRef.current);
 
-      const sizeCanvas = (canvas: HTMLCanvasElement | null, rect: CornerBoxRect | null) => {
+      const sizeCanvas = (canvas: HTMLCanvasElement | null, rect: AsciiCornerRect | null) => {
         if (!canvas || !rect) return { w: 0, h: 0 };
         const cssW = Math.max(12, rect.width + FLOWER_BLEED_X);
         const cssH = Math.max(12, rect.height + FLOWER_BLEED_Y);
@@ -109,96 +177,39 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
       const trDim = sizeCanvas(canvasTrRef.current, trRect);
       canvasSizes = { blW: blDim.w, blH: blDim.h, trW: trDim.w, trH: trDim.h };
 
-      if (!ambientState && blRect && trRect) {
-        const count = mode === "screen-border" ? 18 : 10;
-        ambientState = createInitialAmbientSakura(blRect, trRect, layerW, layerH, count);
+      if (animateLive && !ambientState && blRect && trRect) {
+        const count = mode === "screen-border" ? 22 : 12;
+        ambientState = createInitialAsciiAmbient(blRect, trRect, layerW, layerH, count);
+      }
+
+      if (!animateLive && flowerGrid) {
+        renderCorners(0, 0, true);
       }
     };
 
-    const startTime = performance.now();
-    let prevTime = startTime;
-    let lastDraw = 0;
-
-    const tick = (now: number) => {
-      if (cancelled) return;
-      const dtSinceLast = now - lastDraw;
-      if (lastDraw === 0 || dtSinceLast >= 14.5) {
-        const dtSec = Math.min(0.05, Math.max(0.004, (now - prevTime) / 1000));
-        prevTime = now;
-        lastDraw = now;
-        const timeSec = (now - startTime) / 1000;
-        const beat = beatPulseRef.current;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-        if (flowerImg && canvasSizes.blW > 0) {
-          const blCtx = canvasBlRef.current?.getContext("2d");
-          if (blCtx) {
-            blCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            drawWavingCornerFlower(
-              blCtx,
-              flowerImg,
-              canvasSizes.blW,
-              canvasSizes.blH,
-              FLOWER_BLEED_X,
-              FLOWER_BLEED_Y,
-              "bl",
-              timeSec,
-              beat
-            );
-          }
+    const loadImg = () => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        flowerGrid = getOrBuildGrid(img, density.cols, density.rows);
+        syncGeometry();
+        if (!animateLive) {
+          renderCorners(0, 0, true);
         }
-
-        if (flowerImg && canvasSizes.trW > 0) {
-          const trCtx = canvasTrRef.current?.getContext("2d");
-          if (trCtx) {
-            trCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            drawWavingCornerFlower(
-              trCtx,
-              flowerImg,
-              canvasSizes.trW,
-              canvasSizes.trH,
-              FLOWER_BLEED_X,
-              FLOWER_BLEED_Y,
-              "tr",
-              timeSec,
-              beat
-            );
-          }
-        }
-
-        if (ambientState && layerW > 0) {
-          const ambCtx = ambientCanvasRef.current?.getContext("2d") ?? null;
-          if (ambCtx) {
-            ambCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          }
-          stepAndDrawAmbientSakura(
-            ambCtx,
-            ambientState,
-            layerW,
-            layerH,
-            blRect,
-            trRect,
-            dtSec,
-            timeSec,
-            beat
-          );
+      };
+      img.src = bloomCornerBl;
+      if (img.complete && img.naturalWidth > 0) {
+        flowerGrid = getOrBuildGrid(img, density.cols, density.rows);
+        syncGeometry();
+        if (!animateLive) {
+          renderCorners(0, 0, true);
         }
       }
-      rafId = requestAnimationFrame(tick);
     };
-
-    const img = new Image();
-    img.onload = () => {
-      if (cancelled) return;
-      flowerImg = img;
-      syncGeometry();
-    };
-    img.src = bloomCornerBl;
-    if (img.complete && img.naturalWidth > 0) {
-      flowerImg = img;
-    }
 
     syncGeometry();
+    loadImg();
+
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && layerRef.current) {
       observer = new ResizeObserver(() => syncGeometry());
@@ -208,51 +219,65 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
     }
     window.addEventListener("resize", syncGeometry);
 
-    rafId = requestAnimationFrame(tick);
+    if (animateLive) {
+      const startTime = performance.now();
+      let prevTime = startTime;
+      let lastDraw = 0;
+
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const dtSinceLast = now - lastDraw;
+        if (lastDraw === 0 || dtSinceLast >= 14.5) {
+          const dtSec = Math.min(0.05, Math.max(0.004, (now - prevTime) / 1000));
+          prevTime = now;
+          lastDraw = now;
+          const timeSec = (now - startTime) / 1000;
+          const beat = beatPulseRef.current;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+          renderCorners(timeSec, beat, false);
+
+          if (ambientState && layerW > 0) {
+            const ambCtx = ambientCanvasRef.current?.getContext("2d") ?? null;
+            if (ambCtx) {
+              ambCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            stepAndDrawAsciiAmbient(
+              ambCtx,
+              ambientState,
+              layerW,
+              layerH,
+              blRect,
+              trRect,
+              dtSec,
+              timeSec,
+              beat
+            );
+          }
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
+    }
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("resize", syncGeometry);
       observer?.disconnect();
     };
   }, [animateLive, mode]);
 
-  if (!animateLive) {
-    return (
-      <div
-        ref={layerRef}
-        className={`bloom-corner-layer mode-${mode} ${reducedMotion ? "reduced-motion" : ""}`}
-        aria-hidden="true"
-        style={{ "--bloom-beat-scale": beatScale } as React.CSSProperties}
-      >
-        <div ref={slotBlRef} className="bloom-corner-slot slot-bl">
-          <img
-            src={bloomCornerBl}
-            alt=""
-            draggable={false}
-            className="bloom-corner-img"
-          />
-        </div>
-        <div ref={slotTrRef} className="bloom-corner-slot slot-tr">
-          <img
-            src={bloomCornerBl}
-            alt=""
-            draggable={false}
-            className="bloom-corner-img is-rotated-180"
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
       ref={layerRef}
-      className={`bloom-corner-layer mode-${mode} is-live-wallpaper`}
+      className={`bloom-corner-layer mode-${mode} ${
+        animateLive ? "is-live-wallpaper is-ascii-bloom" : "is-ascii-bloom"
+      } ${reducedMotion ? "reduced-motion" : ""}`}
       aria-hidden="true"
     >
-      <canvas ref={ambientCanvasRef} className="bloom-ambient-petals" />
+      {animateLive && <canvas ref={ambientCanvasRef} className="bloom-ambient-petals" />}
       <div ref={slotBlRef} className="bloom-corner-slot slot-bl is-live-canvas">
         <canvas ref={canvasBlRef} className="bloom-corner-canvas corner-bl" />
       </div>
