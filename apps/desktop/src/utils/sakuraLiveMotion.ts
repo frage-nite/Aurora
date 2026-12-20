@@ -46,9 +46,9 @@ export interface CornerBoxRect {
 const PETAL_COLORS = [
   "#e9d5ff",
   "#c4b5fd",
-  "#a78bfa",
-  "#818cf8",
-  "#f6e2b3",
+  "#d8b4fe",
+  "#a855f7",
+  "#c7d9c8",
 ] as const;
 
 /**
@@ -220,7 +220,7 @@ export function createInitialAmbientSakura(
       radius: 1.5 + r1 * 1.9,
       phase: r2 * Math.PI * 2,
       speed: 1.2 + r1 * 1.6,
-      color: i % 3 === 0 ? "#f6e2b3" : i % 3 === 1 ? "#e9d5ff" : "#ffffff",
+      color: i % 3 === 0 ? "#d9eadb" : i % 3 === 1 ? "#e9d5ff" : "#ffffff",
     });
   }
 
@@ -314,12 +314,12 @@ export function stepAndDrawAmbientSakura(
     ctx.rotate(p.rot);
     ctx.scale(1, flipY);
     ctx.globalAlpha = alpha;
-    const isGold = p.color === "#f6e2b3";
+    const isSage = p.color === "#c7d9c8";
     ctx.fillStyle = p.color;
-    ctx.shadowColor = isGold
-      ? "rgba(246, 226, 179, 0.62)"
-      : "rgba(167, 139, 250, 0.56)";
-    ctx.shadowBlur = isGold ? 6 : 5;
+    ctx.shadowColor = isSage
+      ? "rgba(183, 201, 184, 0.56)"
+      : "rgba(196, 181, 253, 0.56)";
+    ctx.shadowBlur = 5;
     drawSakuraPetalShape(ctx, p.size);
     ctx.fill();
     ctx.restore();

@@ -2258,28 +2258,28 @@ html[data-aurora-view="now-playing"] body {
 .bloom-corner-slot.slot-bl {
   left: -2px;
   bottom: -2px;
-  height: clamp(165px, 60%, 275px);
+  height: clamp(135px, 44%, 210px);
   transform-origin: bottom left;
 }
 
 .bloom-corner-slot.slot-tr {
   right: -2px;
   top: -2px;
-  height: clamp(165px, 60%, 275px);
+  height: clamp(135px, 44%, 210px);
   transform-origin: top right;
   animation-delay: -3.2s;
 }
 
 .bloom-corner-layer.mode-screen-border .bloom-corner-slot {
-  height: clamp(210px, 44vh, 490px);
+  height: clamp(165px, 28vh, 290px);
 }
 
 .bloom-corner-layer.mode-card .bloom-corner-slot {
-  height: 78%;
+  height: 46%;
 }
 
 .bloom-corner-slot.is-live-canvas {
-  aspect-ratio: 884 / 970;
+  aspect-ratio: 1350 / 722;
   animation: none;
   transform: none;
   overflow: visible;

@@ -9,28 +9,28 @@ export interface SakuraBorderPreset {
 
 export const SAKURA_BORDER_PRESETS: readonly SakuraBorderPreset[] = [
   {
-    id: "amethyst-silk",
-    label: "Amethyst Silk",
-    c1: "#a78bfa",
-    c2: "#f3d9a4",
+    id: "lavender-sage",
+    label: "Lavender Sage",
+    c1: "#c4b5fd",
+    c2: "#9fb8a0",
   },
   {
-    id: "iris-periwinkle",
-    label: "Iris Periwinkle",
-    c1: "#818cf8",
-    c2: "#c4b5fd",
+    id: "lilac-plum",
+    label: "Lilac Plum",
+    c1: "#a855f7",
+    c2: "#e9d5ff",
   },
   {
-    id: "royal-orchid",
-    label: "Royal Orchid",
-    c1: "#c084fc",
-    c2: "#7c3aed",
+    id: "garden-rose",
+    label: "Garden Rose",
+    c1: "#b794f4",
+    c2: "#7e57c2",
   },
   {
-    id: "champagne-dusk",
-    label: "Champagne Dusk",
-    c1: "#f3d9a4",
-    c2: "#9333ea",
+    id: "mist-violet",
+    label: "Mist Violet",
+    c1: "#d8b4fe",
+    c2: "#86a789",
   },
 ] as const;
 

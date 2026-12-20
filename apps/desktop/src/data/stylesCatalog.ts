@@ -135,12 +135,12 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     category: "Motion scenes",
     name: "Bloom",
     description:
-      "Luminous violet silk blossoms with gold filaments frame the bottom-left and top-right screen borders around codestyle visual lyrics.",
+      "Watercolor lavender roses and sage foliage frame the bottom-left and top-right screen borders around codestyle visual lyrics.",
     heroGradient:
-      "radial-gradient(circle at 88% 12%, rgba(139, 92, 246, 0.36) 0%, rgba(99, 102, 241, 0.14) 26%, transparent 50%), radial-gradient(circle at 12% 88%, rgba(167, 139, 250, 0.32) 0%, rgba(243, 217, 164, 0.12) 24%, transparent 48%), radial-gradient(circle at 50% 46%, #1b1230 0%, #0e0a1d 64%, #06050d 100%)",
+      "radial-gradient(circle at 88% 12%, rgba(168, 85, 247, 0.28) 0%, rgba(159, 184, 160, 0.14) 28%, transparent 50%), radial-gradient(circle at 12% 88%, rgba(196, 181, 253, 0.26) 0%, rgba(134, 167, 137, 0.14) 26%, transparent 48%), radial-gradient(circle at 50% 46%, #1f172b 0%, #110d1b 64%, #07060c 100%)",
     cardGradient:
-      "radial-gradient(circle at 88% 16%, rgba(139, 92, 246, 0.44) 0%, transparent 50%), radial-gradient(circle at 14% 84%, rgba(243, 217, 164, 0.24) 0%, rgba(129, 140, 248, 0.30) 28%, transparent 52%), linear-gradient(135deg, #161029 0%, #241640 56%, #0f1226 100%)",
-    accentHex: "#a78bfa",
+      "radial-gradient(circle at 88% 16%, rgba(196, 181, 253, 0.36) 0%, transparent 50%), radial-gradient(circle at 14% 84%, rgba(159, 184, 160, 0.26) 0%, rgba(168, 85, 247, 0.26) 28%, transparent 52%), linear-gradient(135deg, #1b1426 0%, #2a1d3a 56%, #161d1c 100%)",
+    accentHex: "#c4b5fd",
     demoLines: [
       "moonlight glow in summer rain",
       "hold your heart beneath the stars",
