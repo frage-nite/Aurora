@@ -21,6 +21,7 @@ export interface AsciiFlowerGrid {
   cols: number;
   rows: number;
   cells: AsciiFlowerCell[];
+  backingCanvas?: HTMLCanvasElement;
 }
 
 export interface AsciiPetalParticle {
@@ -63,8 +64,8 @@ export interface AsciiCornerRect {
   height: number;
 }
 
-const ASCII_DENSITY_RAMP = " .',:;~-=+*o0";
-const LEAF_DENSITY_RAMP = " .',:;~-=+*v/";
+const ASCII_DENSITY_RAMP = ":=+*coO0%#@";
+const LEAF_DENSITY_RAMP = ":;=+*vxX#&";
 const PETAL_GLYPHS = ["*", "+", "~", "o", "v", ",", "'", "."] as const;
 const SPARKLE_GLYPHS = ["*", "+", "x", "."] as const;
 const AMBIENT_COLORS = [
@@ -191,7 +192,7 @@ export function buildAsciiFlowerGridFromRgba(
     for (let col = 0; col < safeCols; col += 1) {
       const idx = row * safeCols + col;
       const alpha = cellA[idx];
-      if (alpha < 0.14) continue;
+      if (alpha < 0.08) continue;
 
       const r = cellR[idx];
       const g = cellG[idx];
@@ -224,28 +225,28 @@ export function buildAsciiFlowerGridFromRgba(
           cellA[idx - 1] < 0.22 ||
           cellA[idx + 1] < 0.22 ||
           (row > 0 && cellA[idx - safeCols] < 0.22));
-      const isEdge = isAlphaEdge || gradMag > 1.85;
+      const isEdge = isAlphaEdge || gradMag > 1.7;
 
       const ramp = isLeaf ? LEAF_DENSITY_RAMP : ASCII_DENSITY_RAMP;
-      // Use true perceptual luma for rich 3D rose petal depth (dark plum cores = sparse, bright lilac tips = luminous)
-      const tone = Math.min(1, Math.max(0, Math.pow(luma, 0.92)));
+      // Richer tapestry shading: dark plum cores stay filled with crisp glyphs (`:`, `=`, `+`), bright tips blaze (`0`, `%`, `#`, `@`)
+      const tone = Math.min(1, Math.max(0, Math.pow(luma, 0.88)));
       const rampIdx = Math.min(
         ramp.length - 1,
-        Math.max(1, Math.floor(tone * (ramp.length - 1)) + 1)
+        Math.max(0, Math.floor(tone * (ramp.length - 1)))
       );
       const baseChar = isEdge
         ? pickDirectionalEdgeChar(gx, gy)
         : ramp[rampIdx];
 
-      // Preserve vivid watercolor contrast between dark plum cores and pale lavender petals
-      const gain = isEdge ? 1.18 : 1.08 + luma * 0.16;
-      const br = clampByte(r * gain + (isLeaf ? 4 : 10));
-      const bg = clampByte(g * gain + (isLeaf ? 10 : 5));
-      const bb = clampByte(b * gain + (isLeaf ? 6 : 16));
-      const sr = clampByte(br + 40);
-      const sg = clampByte(bg + 34);
-      const sb = clampByte(bb + 48);
-      const drawAlpha = Math.min(1, Math.max(0.28, Math.pow(alpha, 0.85)));
+      // Vivid eye-catching ASCII ink lifted sharply over the deep velvet floral backing
+      const gain = isEdge ? 1.28 : 1.18 + luma * 0.22;
+      const br = clampByte(r * gain + (isLeaf ? 8 : 18));
+      const bg = clampByte(g * gain + (isLeaf ? 16 : 8));
+      const bb = clampByte(b * gain + (isLeaf ? 10 : 26));
+      const sr = clampByte(br + 48);
+      const sg = clampByte(bg + 42);
+      const sb = clampByte(bb + 54);
+      const drawAlpha = Math.min(1, Math.max(0.76, Math.pow(alpha, 0.45)));
 
       const nx = safeCols > 1 ? col / (safeCols - 1) : 0;
       const seed = ((col * 73 + row * 197 + 17) * 2654435761) >>> 0;
@@ -297,8 +298,35 @@ export function buildAsciiFlowerGridFromImage(
   const ctx = off.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(img, 0, 0, sw, sh);
-  const data = ctx.getImageData(0, 0, sw, sh).data;
-  return buildAsciiFlowerGridFromRgba(data, sw, sh, cols, rows);
+  const imgData = ctx.getImageData(0, 0, sw, sh);
+  const grid = buildAsciiFlowerGridFromRgba(imgData.data, sw, sh, cols, rows);
+
+  // Build a deep velvet floral silhouette backing canvas so zero background text bleeds through
+  const backing = document.createElement("canvas");
+  backing.width = sw;
+  backing.height = sh;
+  const bCtx = backing.getContext("2d");
+  if (bCtx) {
+    const out = bCtx.createImageData(sw, sh);
+    const src = imgData.data;
+    const dst = out.data;
+    for (let i = 0; i < src.length; i += 4) {
+      const a = src[i + 3];
+      if (a < 18) {
+        dst[i + 3] = 0;
+        continue;
+      }
+      // Deep muted plum/violet/sage shadow tone that blocks see-through clutter & makes ASCII pop
+      dst[i] = Math.round(src[i] * 0.24 + 10);
+      dst[i + 1] = Math.round(src[i + 1] * 0.20 + 7);
+      dst[i + 2] = Math.round(src[i + 2] * 0.28 + 16);
+      dst[i + 3] = Math.min(242, Math.round(a * 0.96));
+    }
+    bCtx.putImageData(out, 0, 0);
+    grid.backingCanvas = backing;
+  }
+
+  return grid;
 }
 
 /**
@@ -326,8 +354,8 @@ export function drawAnimatedAsciiCornerFlower(
 
   const stepX = baseW / grid.cols;
   const stepY = baseH / grid.rows;
-  // Crisp airy spacing so every individual ASCII glyph breathes cleanly without crowding
-  const fontSize = Math.max(5.0, Math.min(stepY * 0.96, stepX * 1.48));
+  // Tight, woven tapestry spacing so petals read lush, detailed, and gap-free
+  const fontSize = Math.max(4.8, Math.min(stepY * 1.12, stepX * 1.68));
 
   ctx.save();
   if (corner === "tr") {
@@ -349,7 +377,12 @@ export function drawAnimatedAsciiCornerFlower(
     ctx.translate(5, -(canvasH + 5));
   }
 
-  ctx.font = `600 ${fontSize.toFixed(1)}px "JetBrains Mono", Consolas, "Courier New", monospace`;
+  // Draw the smooth deep velvet flower silhouette directly underneath so nothing bleeds through
+  if (grid.backingCanvas) {
+    ctx.drawImage(grid.backingCanvas, 0, bleedY, baseW, baseH);
+  }
+
+  ctx.font = `700 ${fontSize.toFixed(1)}px "JetBrains Mono", Consolas, "Courier New", monospace`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 

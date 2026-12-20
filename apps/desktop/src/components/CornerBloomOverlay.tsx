@@ -23,9 +23,9 @@ const GRID_DENSITY_BY_MODE: Record<
   CornerBloomOverlayProps["mode"],
   { cols: number; rows: number }
 > = {
-  "screen-border": { cols: 112, rows: 36 },
-  hero: { cols: 90, rows: 29 },
-  card: { cols: 50, rows: 16 },
+  "screen-border": { cols: 132, rows: 42 },
+  hero: { cols: 106, rows: 34 },
+  card: { cols: 58, rows: 18 },
 };
 
 const gridCache = new Map<string, AsciiFlowerGrid>();
