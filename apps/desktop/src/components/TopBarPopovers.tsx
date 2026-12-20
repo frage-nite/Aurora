@@ -834,7 +834,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
               const { activeSakuraPreset } = resolveBorderGlowColors(prefs, palette);
               return (
                 <div className="sakura-border-section">
-                  <div className="verci-section-label">Sakura Glow Harmonies</div>
+                  <div className="verci-section-label">Violet Silk Glow Harmonies</div>
                   <div className="sakura-preset-grid">
                     {SAKURA_BORDER_PRESETS.map((preset) => {
                       const isSelected = activeSakuraPreset?.id === preset.id;
@@ -867,7 +867,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
                     })}
                   </div>
                   <div className="popover-footnote">
-                    Bloom disables album auto-adjust and uses only Sakura-complementing glow colors.
+                    Bloom disables album auto-adjust and uses violet-silk &amp; champagne-gold glow colors matching its flowers.
                   </div>
                 </div>
               );

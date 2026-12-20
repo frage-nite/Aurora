@@ -44,11 +44,11 @@ export interface CornerBoxRect {
 }
 
 const PETAL_COLORS = [
-  "#ffe4ec",
-  "#fbcfe8",
-  "#f9a8d4",
-  "#f7aab8",
-  "#fde2ea",
+  "#e9d5ff",
+  "#c4b5fd",
+  "#a78bfa",
+  "#818cf8",
+  "#f6e2b3",
 ] as const;
 
 /**
@@ -81,8 +81,8 @@ export function computeBreezeDisplacement(
 }
 
 /**
- * Renders a corner sakura cutout onto `ctx` using thin overlapping horizontal strips
- * anchored cleanly at the corner bezel walls with live wind-ripple motion.
+ * Renders a corner violet silk floral cluster onto `ctx` with corner-anchored breathing,
+ * gentle tilt sway, and thin overlapping horizontal wind-ripple strips flush to the bezel.
  */
 export function drawWavingCornerFlower(
   ctx: CanvasRenderingContext2D,
@@ -101,6 +101,8 @@ export function drawWavingCornerFlower(
 
   const baseW = Math.max(10, canvasW - bleedX);
   const baseH = Math.max(10, canvasH - bleedY);
+  const cornerPhase = corner === "tr" ? 2.15 : 0;
+  const safeBeat = Math.min(1, Math.max(0, beatPulse));
 
   ctx.clearRect(0, 0, canvasW, canvasH);
   ctx.save();
@@ -109,7 +111,19 @@ export function drawWavingCornerFlower(
     ctx.rotate(Math.PI);
   }
 
-  const stripCount = Math.min(180, Math.max(64, Math.round(baseH / 3)));
+  // Organic living corner-anchored breathing & subtle diagonal sway tucked flush into bezel corner
+  const breathScale =
+    1.032 + Math.sin(timeSec * 0.92 + cornerPhase) * 0.022 + safeBeat * 0.026;
+  const tiltRad =
+    (Math.sin(timeSec * 0.68 + cornerPhase) * 1.15 +
+      Math.sin(timeSec * 1.42 + cornerPhase * 1.4) * 0.38) *
+    (Math.PI / 180);
+  ctx.translate(-6, canvasH + 6);
+  ctx.rotate(tiltRad);
+  ctx.scale(breathScale, breathScale);
+  ctx.translate(6, -(canvasH + 6));
+
+  const stripCount = Math.min(160, Math.max(56, Math.round(baseH / 3.5)));
   const srcStep = natH / stripCount;
   const dstStep = baseH / stripCount;
 
@@ -118,12 +132,12 @@ export function drawWavingCornerFlower(
     const { widthScale, shiftY } = computeBreezeDisplacement(timeSec, ny, corner, beatPulse);
 
     const sy = Math.max(0, i * srcStep - 0.5);
-    const sh = Math.min(natH - sy, srcStep + 1.1);
+    const sh = Math.min(natH - sy, srcStep + 1.15);
     const dy = bleedY + i * dstStep + shiftY;
-    const dh = dstStep + 1.3;
+    const dh = dstStep + 1.35;
     const dw = baseW * widthScale;
 
-    ctx.drawImage(img, 0, sy, natW, sh, 0, dy, dw, dh);
+    ctx.drawImage(img, 0, sy, natW, sh, -2, dy, dw + 2, dh);
   }
 
   ctx.restore();
@@ -195,18 +209,18 @@ export function createInitialAmbientSakura(
   }
 
   const sparkles: BlossomSparkle[] = [];
-  for (let i = 0; i < 12; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     const corner: "bl" | "tr" = i % 2 === 0 ? "tr" : "bl";
     const r1 = (((i * 29 + 3) * 2654435761) >>> 0) / 4294967296;
     const r2 = (((i * 43 + 7) * 2654435761) >>> 0) / 4294967296;
     sparkles.push({
       corner,
-      nx: 0.16 + r1 * 0.72,
-      ny: 0.14 + r2 * 0.76,
-      radius: 1.4 + r1 * 1.6,
+      nx: 0.14 + r1 * 0.72,
+      ny: 0.16 + r2 * 0.72,
+      radius: 1.5 + r1 * 1.9,
       phase: r2 * Math.PI * 2,
-      speed: 1.1 + r1 * 1.4,
-      color: i % 3 === 0 ? "#ffffff" : "#ffd6e5",
+      speed: 1.2 + r1 * 1.6,
+      color: i % 3 === 0 ? "#f6e2b3" : i % 3 === 1 ? "#e9d5ff" : "#ffffff",
     });
   }
 
@@ -300,9 +314,12 @@ export function stepAndDrawAmbientSakura(
     ctx.rotate(p.rot);
     ctx.scale(1, flipY);
     ctx.globalAlpha = alpha;
+    const isGold = p.color === "#f6e2b3";
     ctx.fillStyle = p.color;
-    ctx.shadowColor = "rgba(255, 228, 236, 0.55)";
-    ctx.shadowBlur = 5;
+    ctx.shadowColor = isGold
+      ? "rgba(246, 226, 179, 0.62)"
+      : "rgba(167, 139, 250, 0.56)";
+    ctx.shadowBlur = isGold ? 6 : 5;
     drawSakuraPetalShape(ctx, p.size);
     ctx.fill();
     ctx.restore();

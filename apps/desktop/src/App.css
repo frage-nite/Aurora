@@ -2258,28 +2258,28 @@ html[data-aurora-view="now-playing"] body {
 .bloom-corner-slot.slot-bl {
   left: -2px;
   bottom: -2px;
-  height: clamp(175px, 68%, 295px);
+  height: clamp(165px, 60%, 275px);
   transform-origin: bottom left;
 }
 
 .bloom-corner-slot.slot-tr {
   right: -2px;
   top: -2px;
-  height: clamp(175px, 68%, 295px);
+  height: clamp(165px, 60%, 275px);
   transform-origin: top right;
   animation-delay: -3.2s;
 }
 
 .bloom-corner-layer.mode-screen-border .bloom-corner-slot {
-  height: clamp(240px, 56vh, 660px);
+  height: clamp(210px, 44vh, 490px);
 }
 
 .bloom-corner-layer.mode-card .bloom-corner-slot {
-  height: 82%;
+  height: 78%;
 }
 
 .bloom-corner-slot.is-live-canvas {
-  aspect-ratio: 578 / 1200;
+  aspect-ratio: 884 / 970;
   animation: none;
   transform: none;
   overflow: visible;
@@ -2297,15 +2297,11 @@ html[data-aurora-view="now-playing"] body {
 .bloom-corner-canvas.corner-bl {
   left: 0;
   bottom: 0;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 100%);
 }
 
 .bloom-corner-canvas.corner-tr {
   right: 0;
   top: 0;
-  -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 7%, #000 100%);
-  mask-image: linear-gradient(to top, transparent 0%, #000 7%, #000 100%);
 }
 
 .bloom-ambient-petals {
@@ -2322,8 +2318,6 @@ html[data-aurora-view="now-playing"] body {
   width: auto;
   max-width: none;
   user-select: none;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 100%);
 }
 
 .bloom-corner-img.is-rotated-180 {
