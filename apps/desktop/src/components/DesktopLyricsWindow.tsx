@@ -1,7 +1,10 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { AudioFeatures, AuroraAppState, LyricStyleId } from "../types/aurora";
 import { LiveClockAnchor, synthesizeTimedLinesFromPlain } from "../utils/wordSync";
 import { LyricStyleRenderer } from "./LyricStyleRenderer";
+
+type BloomBackdropTone = "black-mode" | "dark-wallpaper" | "light-wallpaper";
 
 interface DesktopLyricsWindowProps {
   appState: AuroraAppState;
@@ -26,6 +29,44 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
   } = appState;
   const styleId = (prefs.lyricStyle || "ship") as LyricStyleId;
   const selectedSession = arbitrated.selected;
+  const shouldAdaptBloom =
+    styleId === "web" && !prefs.blackBackground && Boolean(selectedSession) && prefs.showDesktopLyrics;
+  const [isLightWallpaper, setIsLightWallpaper] = useState(false);
+
+  useEffect(() => {
+    if (!shouldAdaptBloom || !("__TAURI_INTERNALS__" in window)) {
+      setIsLightWallpaper(false);
+      return;
+    }
+
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const lum = await invoke<number | null>("sample_lyrics_backdrop_luminance");
+        if (cancelled || typeof lum !== "number" || !Number.isFinite(lum)) return;
+        // Hysteresis prevents flickering on mid-tone wallpapers
+        setIsLightWallpaper((prev) => (prev ? lum >= 0.44 : lum > 0.56));
+      } catch {
+        // Keep current tone on transient sample errors
+      }
+    };
+
+    void probe();
+    const timer = window.setInterval(() => {
+      void probe();
+    }, 900);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [shouldAdaptBloom]);
+
+  const bloomBackdropTone: BloomBackdropTone = prefs.blackBackground
+    ? "black-mode"
+    : isLightWallpaper
+      ? "light-wallpaper"
+      : "dark-wallpaper";
 
   const durationMs =
     selectedSession?.timeline.durationMs ?? selectedSession?.identity?.durationMs ?? null;
@@ -52,6 +93,7 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
       <main
         className="desktop-lyrics-overlay"
         data-playing={selectedSession.timeline.status === "Playing"}
+        data-bloom-backdrop={styleId === "web" ? bloomBackdropTone : undefined}
       >
         <LyricStyleRenderer
           styleId={styleId}

@@ -2362,6 +2362,90 @@ html[data-aurora-view="now-playing"] body {
   box-shadow: 0 0 14px rgba(189, 165, 213, 0.82);
 }
 
+.style-codestyle.is-bloom-code .code-live-line,
+.style-codestyle.is-bloom-code .code-ghost-line,
+.style-codestyle.is-bloom-code .code-ident-token,
+.style-codestyle.is-bloom-code .code-kw-token,
+.style-codestyle.is-bloom-code .code-punct-token,
+.style-codestyle.is-bloom-code .code-comment-slash,
+.style-codestyle.is-bloom-code .code-red-block {
+  transition:
+    color 320ms ease,
+    text-shadow 320ms ease,
+    background-color 320ms ease,
+    box-shadow 320ms ease;
+}
+
+/* Transparent desktop over dark/mid wallpaper: crisp contrast edge shadow & brighter lavender */
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-live-line {
+  color: #ffffff;
+  text-shadow:
+    0 2px 7px rgba(10, 6, 18, 0.9),
+    0 0 18px rgba(10, 6, 18, 0.62);
+}
+
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-ghost-line {
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(10, 6, 18, 0.78);
+}
+
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-kw-token {
+  color: #d6b8ff;
+  text-shadow:
+    0 2px 7px rgba(14, 7, 26, 0.92),
+    0 0 16px rgba(180, 130, 240, 0.52);
+}
+
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-punct-token {
+  color: rgba(214, 184, 255, 0.92);
+}
+
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-comment-slash {
+  color: rgba(214, 184, 255, 0.78);
+}
+
+[data-bloom-backdrop="dark-wallpaper"] .style-codestyle.is-bloom-code .code-red-block {
+  background: #d6b8ff;
+  box-shadow: 0 0 14px rgba(180, 130, 240, 0.85);
+}
+
+/* Transparent desktop over light screen / bright wallpaper: deep plum-ink + royal flower violet */
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-live-line {
+  color: #1d1429;
+  text-shadow:
+    0 1px 10px rgba(255, 255, 255, 0.86),
+    0 0 4px rgba(255, 255, 255, 0.92);
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-ghost-line {
+  color: #261938;
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.78);
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-ident-token {
+  color: #1d1429;
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-kw-token {
+  color: #6b2fa0;
+  text-shadow:
+    0 1px 10px rgba(255, 255, 255, 0.82),
+    0 0 4px rgba(255, 255, 255, 0.85);
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-punct-token {
+  color: rgba(107, 47, 160, 0.88);
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-comment-slash {
+  color: rgba(107, 47, 160, 0.72);
+}
+
+[data-bloom-backdrop="light-wallpaper"] .style-codestyle.is-bloom-code .code-red-block {
+  background: #6b2fa0;
+  box-shadow: 0 0 10px rgba(107, 47, 160, 0.52);
+}
+
 @keyframes auroraBloomSway {
   0% {
     transform: scale(var(--bloom-beat-scale, 1)) rotate(0deg);

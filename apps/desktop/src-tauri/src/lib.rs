@@ -338,6 +338,78 @@ fn get_global_cursor_pos() -> Option<(i32, i32)> {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn sample_screen_region_luminance(win_x: i32, win_y: i32, win_w: i32, win_h: i32) -> Option<f64> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDC(hwnd: isize) -> isize;
+        fn ReleaseDC(hwnd: isize, hdc: isize) -> i32;
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn GetPixel(hdc: isize, x: i32, y: i32) -> u32;
+    }
+
+    if win_w < 40 || win_h < 40 {
+        return None;
+    }
+
+    // Sample 12 spread points framing the lyric band (avoiding dead-center text strokes)
+    let coords: [(f64, f64); 12] = [
+        (0.18, 0.22), (0.38, 0.20), (0.62, 0.20), (0.82, 0.22),
+        (0.14, 0.50), (0.86, 0.50),
+        (0.18, 0.78), (0.38, 0.80), (0.62, 0.80), (0.82, 0.78),
+        (0.08, 0.36), (0.92, 0.64),
+    ];
+
+    let mut samples: Vec<f64> = Vec::with_capacity(coords.len());
+    unsafe {
+        let hdc = GetDC(0);
+        if hdc == 0 {
+            return None;
+        }
+        for (fx, fy) in coords {
+            let sx = win_x + ((win_w as f64) * fx).round() as i32;
+            let sy = win_y + ((win_h as f64) * fy).round() as i32;
+            let color = GetPixel(hdc, sx, sy);
+            if color != u32::MAX {
+                let r = (color & 0xff) as f64 / 255.0;
+                let g = ((color >> 8) & 0xff) as f64 / 255.0;
+                let b = ((color >> 16) & 0xff) as f64 / 255.0;
+                samples.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+        }
+        let _ = ReleaseDC(0, hdc);
+    }
+
+    if samples.is_empty() {
+        return None;
+    }
+    samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mid = samples.len() / 2;
+    let median = if samples.len() % 2 == 0 {
+        (samples[mid - 1] + samples[mid]) * 0.5
+    } else {
+        samples[mid]
+    };
+    Some(median)
+}
+
+#[tauri::command]
+fn sample_lyrics_backdrop_luminance(window: WebviewWindow) -> Option<f64> {
+    #[cfg(target_os = "windows")]
+    {
+        let pos = window.outer_position().ok()?;
+        let size = window.outer_size().ok()?;
+        sample_screen_region_luminance(pos.x, pos.y, size.width as i32, size.height as i32)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
 fn compute_border_cursor_event(
     cursor_x: i32,
     cursor_y: i32,
@@ -1741,6 +1813,7 @@ pub fn run() {
             get_audio_sources,
             get_monitors,
             get_border_cursor,
+            sample_lyrics_backdrop_luminance,
             show_main_window,
             export_diagnostics,
             retry_lyrics_lookup,
