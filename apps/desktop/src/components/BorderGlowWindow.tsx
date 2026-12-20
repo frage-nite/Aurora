@@ -72,12 +72,14 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
     }
     let raf = 0;
     let lastFrame = 0;
-    const frameBudgetMs = 1000 / 60;
+    // Slow breathing/drift/glow border updates need only ~15fps, cutting full-screen
+    // SVG/box-shadow GPU repaints by 75% while keeping mouse-dissolve at full 60fps.
+    const frameBudgetMs = prefs.borderAnimation === "music_sync" ? 1000 / 30 : 1000 / 15;
     const start = performance.now();
     const tick = (now: number) => {
       const dt = now - lastFrame;
       if (dt >= frameBudgetMs - 1.1) {
-        lastFrame = dt > 100 ? now : lastFrame + frameBudgetMs;
+        lastFrame = dt > 120 ? now : lastFrame + frameBudgetMs;
         setPhase((now - start) / 1000);
       }
       raf = requestAnimationFrame(tick);
@@ -113,9 +115,13 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
 
       const canvas = particleCanvasRef.current;
       if (canvas) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.max(1, Math.round(vw * dpr));
-        canvas.height = Math.max(1, Math.round(vh * dpr));
+        // DPR 1 on full-screen soft glow particles cuts GPU framebuffer RAM by 4x on HiDPI displays
+        const targetW = Math.max(1, Math.round(vw));
+        const targetH = Math.max(1, Math.round(vh));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
       }
 
       if (showBorderGlow) {
@@ -178,7 +184,8 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
           sc.y = raw.y;
           sc.initialized = true;
         } else {
-          const lerp = 1 - Math.exp(-dt / 18);
+          // Ultra-responsive tracking so the clear-through circle stays locked to the pointer
+          const lerp = 1 - Math.exp(-dt / 6.5);
           sc.x += (raw.x - sc.x) * lerp;
           sc.y += (raw.y - sc.y) * lerp;
         }
@@ -196,7 +203,7 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
         });
 
       const targetStrength = inZone ? 1 : 0;
-      const fadeRate = inZone ? 34 : 115;
+      const fadeRate = inZone ? 16 : 90;
       const alpha = 1 - Math.exp(-dt / fadeRate);
       strengthRef.current += (targetStrength - strengthRef.current) * alpha;
       if (Math.abs(targetStrength - strengthRef.current) < 0.008) {
@@ -216,8 +223,7 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
       if (canvas) {
         canvasCtx = canvas.getContext("2d");
         if (canvasCtx) {
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          canvasCtx.setTransform(1, 0, 0, 1, 0, 0);
         }
       }
 

@@ -1699,8 +1699,54 @@ fn setup_tray(app: &AppHandle, state: SharedRuntime) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn acquire_single_instance_lock() -> Option<isize> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateMutexW(attrs: isize, initial_owner: i32, name: *const u16) -> isize;
+        fn GetLastError() -> u32;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> isize;
+        fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
+        fn SetForegroundWindow(hwnd: isize) -> i32;
+    }
+
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const SW_RESTORE: i32 = 9;
+
+    let mutex_name: Vec<u16> = "Local\\AuroraDesktopLyrics_SingleInstance_v1\0"
+        .encode_utf16()
+        .collect();
+    unsafe {
+        let handle = CreateMutexW(0, 0, mutex_name.as_ptr());
+        if handle == 0 {
+            return None;
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let title: Vec<u16> = "Aurora Desktop Lyrics\0".encode_utf16().collect();
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if hwnd != 0 {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+            }
+            let _ = CloseHandle(handle);
+            return None;
+        }
+        Some(handle)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    let _single_instance_guard = match acquire_single_instance_lock() {
+        Some(handle) => handle,
+        None => return,
+    };
+
     let (prefs_path, cache_dir) = config_paths();
     let prefs = load_preferences(&prefs_path);
     let artwork_cache = ArtworkCache::new(cache_dir.clone(), prefs.cache_limit_mb.max(16))

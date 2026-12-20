@@ -138,8 +138,9 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
 
       const amb = ambientCanvasRef.current;
       if (amb && animateLive) {
-        const targetW = Math.max(1, Math.round(layerW * dpr));
-        const targetH = Math.max(1, Math.round(layerH * dpr));
+        // DPR 1 on full-screen drifting ASCII dots cuts swapchain RAM by 4x
+        const targetW = Math.max(1, Math.round(layerW));
+        const targetH = Math.max(1, Math.round(layerH));
         if (amb.width !== targetW || amb.height !== targetH) {
           amb.width = targetW;
           amb.height = targetH;
@@ -226,33 +227,35 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
 
       const tick = (now: number) => {
         if (cancelled) return;
-        const dtSinceLast = now - lastDraw;
-        if (lastDraw === 0 || dtSinceLast >= 14.5) {
-          const dtSec = Math.min(0.05, Math.max(0.004, (now - prevTime) / 1000));
-          prevTime = now;
-          lastDraw = now;
-          const timeSec = (now - startTime) / 1000;
-          const beat = beatPulseRef.current;
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (!document.hidden) {
+          const dtSinceLast = now - lastDraw;
+          // ~30fps keeps slow floral breeze & drifting petals silky while leaving GPU/main thread free for cursor dissolve
+          if (lastDraw === 0 || dtSinceLast >= 32) {
+            const dtSec = Math.min(0.06, Math.max(0.004, (now - prevTime) / 1000));
+            prevTime = now;
+            lastDraw = now;
+            const timeSec = (now - startTime) / 1000;
+            const beat = beatPulseRef.current;
 
-          renderCorners(timeSec, beat, false);
+            renderCorners(timeSec, beat, false);
 
-          if (ambientState && layerW > 0) {
-            const ambCtx = ambientCanvasRef.current?.getContext("2d") ?? null;
-            if (ambCtx) {
-              ambCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (ambientState && layerW > 0) {
+              const ambCtx = ambientCanvasRef.current?.getContext("2d") ?? null;
+              if (ambCtx) {
+                ambCtx.setTransform(1, 0, 0, 1, 0, 0);
+              }
+              stepAndDrawAsciiAmbient(
+                ambCtx,
+                ambientState,
+                layerW,
+                layerH,
+                blRect,
+                trRect,
+                dtSec,
+                timeSec,
+                beat
+              );
             }
-            stepAndDrawAsciiAmbient(
-              ambCtx,
-              ambientState,
-              layerW,
-              layerH,
-              blRect,
-              trRect,
-              dtSec,
-              timeSec,
-              beat
-            );
           }
         }
         rafId = requestAnimationFrame(tick);
