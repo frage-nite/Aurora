@@ -2329,6 +2329,39 @@ html[data-aurora-view="now-playing"] body {
   z-index: 3;
 }
 
+.style-codestyle.is-bloom-code .code-live-line {
+  color: #ede2fc;
+  text-shadow:
+    0 2px 10px rgba(24, 12, 40, 0.55),
+    0 0 18px rgba(196, 181, 253, 0.34);
+}
+
+.style-codestyle.is-bloom-code .code-ghost-line {
+  color: #d8c6f2;
+}
+
+.style-codestyle.is-bloom-code .code-ident-token {
+  color: #ede2fc;
+}
+
+.style-codestyle.is-bloom-code .code-kw-token {
+  color: #a7c4a9;
+  text-shadow: 0 0 12px rgba(159, 184, 160, 0.28);
+}
+
+.style-codestyle.is-bloom-code .code-punct-token {
+  color: rgba(186, 152, 244, 0.88);
+}
+
+.style-codestyle.is-bloom-code .code-comment-slash {
+  color: rgba(167, 196, 169, 0.66);
+}
+
+.style-codestyle.is-bloom-code .code-red-block {
+  background: linear-gradient(180deg, #c084fc 0%, #8b4cb8 100%);
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.82);
+}
+
 @keyframes auroraBloomSway {
   0% {
     transform: scale(var(--bloom-beat-scale, 1)) rotate(0deg);
