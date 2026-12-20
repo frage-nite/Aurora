@@ -65,9 +65,63 @@ function getEffectiveColors(prefs: UserPreferences, palette: PaletteTokens) {
   };
 }
 
-function renderSyntaxTokens(typed: string, accentFirst = false): React.ReactNode {
+const BLOOM_STOP_WORDS = new Set([
+  "the", "a", "an", "in", "on", "of", "to", "is", "am", "are", "was", "were",
+  "my", "your", "our", "his", "her", "its", "their", "with", "and", "or", "but",
+  "for", "at", "by", "so", "it", "i", "we", "you", "me", "us", "be", "do", "go",
+  "no", "up", "as", "if", "over", "under", "into", "from", "that", "this", "till",
+  "just", "like", "can", "will", "all", "not", "out", "off", "now", "when", "then",
+  "than", "beneath", "through", "across", "around", "down",
+]);
+
+function selectBloomMainWordIndices(fullFormatted: string): Set<number> {
+  const idents = fullFormatted
+    .split(/([.();])/)
+    .filter((tok) => tok && tok !== "." && tok !== "(" && tok !== ")" && tok !== ";");
+
+  const selected = new Set<number>();
+  if (idents.length === 0) return selected;
+
+  const targetCount = idents.length >= 4 ? 2 : 1;
+  const scored = idents
+    .map((tok, idx) => {
+      const clean = tok.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!clean) return { idx, score: -1 };
+      const isIconWord = Boolean(matchKeywordIcon(clean));
+      const isStop = BLOOM_STOP_WORDS.has(clean);
+      if (isIconWord) {
+        return { idx, score: 100 + clean.length };
+      }
+      if (!isStop && clean.length >= 4) {
+        return { idx, score: 20 + clean.length };
+      }
+      return { idx, score: isStop ? 1 : 5 + clean.length };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  for (const entry of scored) {
+    if (selected.size >= targetCount) break;
+    // Prefer alternating white & lavender spacing when picking a second main word
+    if (selected.size === 1) {
+      const existing = [...selected][0];
+      if (Math.abs(entry.idx - existing) === 1 && scored.some((c) => !selected.has(c.idx) && Math.abs(c.idx - existing) > 1 && c.score >= 20)) {
+        continue;
+      }
+    }
+    selected.add(entry.idx);
+  }
+
+  return selected;
+}
+
+function renderSyntaxTokens(
+  typed: string,
+  accentFirst = false,
+  accentIndices?: Set<number>
+): React.ReactNode {
   const parts = typed.split(/([.();])/);
-  let seenIdent = false;
+  let identIdx = 0;
   return parts.map((tok, i) => {
     if (!tok) return null;
     if (tok === "." || tok === "(" || tok === ")" || tok === ";") {
@@ -77,12 +131,14 @@ function renderSyntaxTokens(typed: string, accentFirst = false): React.ReactNode
         </span>
       );
     }
-    const isFirstIdent = !seenIdent;
-    seenIdent = true;
+    const isHighlighted = accentIndices
+      ? accentIndices.has(identIdx)
+      : accentFirst && identIdx === 0;
+    identIdx += 1;
     return (
       <span
         key={i}
-        className={accentFirst && isFirstIdent ? "code-kw-token" : "code-ident-token"}
+        className={isHighlighted ? "code-kw-token" : "code-ident-token"}
       >
         {tok}
       </span>
@@ -316,6 +372,11 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
       });
     }
 
+    const isBloomDualTone = extraClass === "is-bloom-code";
+    const liveAccentSet = isBloomDualTone
+      ? selectBloomMainWordIndices(fullFormatted)
+      : undefined;
+
     return (
       <div
         aria-label={frame.line?.text ?? ""}
@@ -333,7 +394,11 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
                 className={`code-ghost-line depth-${depth}`}
                 style={{ fontSize: `${(depth === 2 ? 1.06 : 1.32) * sizeScale}rem` }}
               >
-                {renderSyntaxTokens(gl.text, withIcons)}
+                {renderSyntaxTokens(
+                  gl.text,
+                  withIcons,
+                  isBloomDualTone ? selectBloomMainWordIndices(gl.text) : undefined
+                )}
               </div>
             );
           })}
@@ -352,7 +417,9 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
                 {chunk.chunkIndex % 2 === 1 && <span className="code-comment-slash">//</span>}
               </span>
             )}
-            <span className="code-typed-span">{renderSyntaxTokens(typedText, false)}</span>
+            <span className="code-typed-span">
+              {renderSyntaxTokens(typedText, false, liveAccentSet)}
+            </span>
             <span className={`code-red-block ${reducedMotion || staticCard ? "static" : ""}`} />
           </div>
         </div>
