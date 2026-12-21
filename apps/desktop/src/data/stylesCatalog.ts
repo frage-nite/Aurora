@@ -151,12 +151,13 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     id: "constellation",
     category: "Motion scenes",
     name: "Constellation",
-    description: "Each line traced as a constellation, star by star.",
+    description:
+      "Editorial left-side synced lyrics paired with a spinning crystal acrylic sakura CD player on the right.",
     heroGradient:
-      "radial-gradient(circle at 82% 52%, rgba(124, 108, 178, 0.56) 0%, transparent 46%), radial-gradient(circle at 36% 42%, rgba(30, 34, 106, 0.92) 0%, #101342 64%, #06071b 100%)",
+      "radial-gradient(circle at 74% 50%, rgba(244, 186, 208, 0.24) 0%, rgba(124, 108, 178, 0.34) 28%, transparent 56%), radial-gradient(circle at 30% 44%, rgba(36, 42, 114, 0.88) 0%, #0f1234 64%, #060714 100%)",
     cardGradient:
-      "radial-gradient(circle at 88% 64%, rgba(136, 120, 192, 0.62) 0%, transparent 52%), linear-gradient(135deg, #171a52 0%, #292d72 56%, #24214e 100%)",
-    accentHex: "#bae6fd",
+      "radial-gradient(circle at 78% 52%, rgba(244, 186, 208, 0.34) 0%, rgba(136, 120, 192, 0.36) 30%, transparent 58%), linear-gradient(135deg, #12153a 0%, #242454 58%, #16152f 100%)",
+    accentHex: "#f5c6d6",
     demoLines: [
       "Call me up when the stars come out",
       "We could drive till the road runs dry",

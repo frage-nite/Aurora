@@ -2459,7 +2459,317 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-/* 9. CONSTELLATION (id: "constellation" — Verci Rolling Star-by-Star Constellation) */
+/* 9. CONSTELLATION (id: "constellation" — Minimalist Dark-Glass Acrylic CD Player + Editorial Lyrics) */
+@keyframes auroraCdSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes auroraCdSheen {
+  0%,
+  100% {
+    opacity: 0.14;
+    transform: translate3d(-18%, -10%, 0) rotate(-18deg);
+  }
+  50% {
+    opacity: 0.32;
+    transform: translate3d(18%, 10%, 0) rotate(-18deg);
+  }
+}
+
+@keyframes auroraCdSparkle {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes auroraCdLineIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cd-player-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 4vw, 56px);
+  padding: 0 clamp(14px, 3vw, 48px);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.cd-player-stage.mode-card {
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.cd-lyrics-col {
+  flex: 1 1 0;
+  max-width: 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 10px;
+}
+
+.cd-player-stage.mode-card .cd-lyrics-col {
+  gap: 6px;
+}
+
+.cd-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(249, 214, 227, 0.72);
+  margin-bottom: 2px;
+}
+
+.cd-eyebrow-star {
+  font-size: 0.78rem;
+  color: #f7c7d8;
+}
+
+.cd-lyric-line {
+  width: 100%;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cd-lyric-line.is-prev {
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.34);
+  white-space: nowrap;
+}
+
+.cd-lyric-line.is-next {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.28);
+  white-space: nowrap;
+}
+
+.cd-lyric-line.is-active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.28em;
+  font-weight: 700;
+  color: #ffffff;
+  animation: auroraCdLineIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cd-player-stage.mode-card .cd-lyric-line.is-active {
+  line-height: 1.18;
+  animation: none;
+}
+
+.cd-word {
+  display: inline-block;
+  transition:
+    color 180ms ease,
+    opacity 180ms ease,
+    text-shadow 220ms ease;
+}
+
+.cd-word.is-passed {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.cd-word.is-current {
+  color: #ffffff;
+  text-shadow:
+    0 0 18px rgba(249, 200, 218, 0.62),
+    0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.cd-word.is-upcoming {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.cd-progress-track {
+  width: min(100%, 240px);
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.cd-player-stage.mode-card .cd-progress-track {
+  width: 68%;
+  height: 1.5px;
+}
+
+.cd-progress-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #f5bfd4 0%, #ffffff 100%);
+  box-shadow: 0 0 10px rgba(245, 191, 212, 0.72);
+  will-change: transform;
+}
+
+.cd-player-col {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cd-jewel-wrap {
+  position: relative;
+  width: clamp(190px, 24vw, 290px);
+  height: clamp(190px, 24vw, 290px);
+  transform-origin: center center;
+  will-change: transform;
+  flex-shrink: 0;
+}
+
+.cd-player-stage.mode-overlay .cd-jewel-wrap {
+  width: clamp(210px, 26vh, 300px);
+  height: clamp(210px, 26vh, 300px);
+}
+
+.cd-player-stage.mode-card .cd-jewel-wrap {
+  width: 82px;
+  height: 82px;
+}
+
+.cd-ambient-glow {
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(247, 196, 215, 0.28) 0%,
+    rgba(164, 146, 218, 0.12) 42%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.cd-disc-img,
+.cd-shell-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+
+.cd-disc-img {
+  z-index: 1;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: auroraCdSpin 18s linear infinite;
+  animation-play-state: paused;
+}
+
+.cd-player-stage.is-spinning .cd-disc-img {
+  animation-play-state: running;
+}
+
+.cd-shell-img {
+  z-index: 2;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.45));
+}
+
+.cd-player-stage.mode-card .cd-shell-img {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
+}
+
+.cd-glass-sheen {
+  position: absolute;
+  inset: 8%;
+  z-index: 3;
+  border-radius: 8px;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 66%
+  );
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0.2;
+  animation: auroraCdSheen 8s ease-in-out infinite;
+}
+
+.cd-player-stage.is-paused .cd-glass-sheen,
+.cd-player-stage.is-reduced-motion .cd-glass-sheen {
+  animation: none;
+}
+
+.cd-sparkle {
+  position: absolute;
+  z-index: 4;
+  color: rgba(255, 240, 246, 0.85);
+  font-size: 0.8rem;
+  pointer-events: none;
+  animation: auroraCdSparkle 3.6s ease-in-out infinite;
+}
+
+.cd-sparkle.s1 {
+  top: -4%;
+  right: 4%;
+  font-size: 0.9rem;
+}
+
+.cd-sparkle.s2 {
+  bottom: 12%;
+  right: -5%;
+  font-size: 1.15rem;
+  animation-delay: -1.4s;
+}
+
+.cd-sparkle.s3 {
+  bottom: -2%;
+  left: 6%;
+  font-size: 0.68rem;
+  animation-delay: -2.4s;
+}
+
+.cd-player-stage.mode-card .cd-sparkle,
+.cd-player-stage.is-reduced-motion .cd-sparkle {
+  animation: none;
+  opacity: 0.55;
+}
+
+.cd-player-stage.is-reduced-motion .cd-disc-img,
+.cd-player-stage.is-reduced-motion .cd-lyric-line.is-active {
+  animation: none !important;
+}
+
+/* 9. LEGACY CONSTELLATION CSS (retained unused rules below safely) */
 .constellation-stage {
   position: relative;
   width: 100%;
