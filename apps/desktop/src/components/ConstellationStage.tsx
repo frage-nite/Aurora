@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import cdCaseShell from "../assets/cd_case_shell.png";
-import cdFlowerDisc from "../assets/cd_flower_disc.png";
+import cassetteLabel from "../assets/cassette_label.png";
+import cassetteReelLeft from "../assets/cassette_reel_left.png";
+import cassetteReelRight from "../assets/cassette_reel_right.png";
+import cassetteRollerLeft from "../assets/cassette_roller_left.png";
+import cassetteRollerRight from "../assets/cassette_roller_right.png";
+import cassetteShell from "../assets/cassette_shell.png";
+import cassetteTapeCoil from "../assets/cassette_tape_coil.png";
+import cassetteTapeRibbon from "../assets/cassette_tape_ribbon.png";
 import {
   AudioFeatures,
   LyricsDocument,
@@ -32,7 +38,7 @@ interface ConstellationStageProps {
   audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
 }
 
-interface DiscreteCdLyricSnapshot {
+interface DiscreteCassetteLyricSnapshot {
   key: string;
   lineIndex: number;
   lineText: string;
@@ -44,17 +50,20 @@ interface DiscreteCdLyricSnapshot {
   hidden: boolean;
 }
 
-const SHARED_CD_ORIGIN_PERF =
+const SHARED_CASSETTE_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
-function extractCdSnapshot(
+function extractCassetteSnapshot(
   doc: LyricsDocument,
   posMs: number
-): DiscreteCdLyricSnapshot {
+): DiscreteCassetteLyricSnapshot {
   const frame = computeActiveFrame(doc, posMs);
   const hidden =
     frame.isIntro || frame.isInstrumentalGap || frame.words.length === 0;
-  const activeIdx = Math.max(0, Math.min(Math.max(0, frame.words.length - 1), frame.activeWordIndex));
+  const activeIdx = Math.max(
+    0,
+    Math.min(Math.max(0, frame.words.length - 1), frame.activeWordIndex)
+  );
   const prevLineText =
     frame.prevLines.length > 0
       ? frame.prevLines[frame.prevLines.length - 1].text
@@ -65,8 +74,14 @@ function extractCdSnapshot(
       : null;
 
   const lineStart = frame.line?.startMs ?? 0;
-  const lineEnd = Math.max(lineStart + 100, frame.line?.endMs ?? lineStart + 1000);
-  const lineProgress = Math.max(0, Math.min(1, (posMs - lineStart) / (lineEnd - lineStart)));
+  const lineEnd = Math.max(
+    lineStart + 100,
+    frame.line?.endMs ?? lineStart + 1000
+  );
+  const lineProgress = Math.max(
+    0,
+    Math.min(1, (posMs - lineStart) / (lineEnd - lineStart))
+  );
 
   return {
     key: `${doc.trackKey}::${frame.line?.id ?? frame.lineIndex}::w-${activeIdx}::h-${hidden ? 1 : 0}`,
@@ -82,10 +97,12 @@ function extractCdSnapshot(
 }
 
 /**
- * Constellation CD Player Stage (`id: "constellation"`):
- * Pairs the extracted crystal-clear acrylic jewel-case CD player with spinning sakura disc
- * on the right side alongside minimalist editorial word-synced lyrics on the left side.
- * Drives spinning disc and beat pulse on GPU transforms with zero per-frame React re-renders.
+ * Constellation Cassette Player Stage (`id: "constellation"`):
+ * Pairs the layered transparent Sony FX 60 cassette player (spinning spoked reels,
+ * guide rollers, magnetic tape coil, routed ribbon, frosted acrylic shell, and crisp
+ * printed label) on the right side with minimalist editorial word-synced lyrics on
+ * the left side. All continuous motion runs on GPU transforms with zero per-frame
+ * React re-renders.
  */
 export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   doc,
@@ -100,7 +117,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   clockAnchorRef,
   audioFeaturesRef,
 }) => {
-  const cdWrapRef = useRef<HTMLDivElement | null>(null);
+  const cassetteWrapRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const beatRef = useRef(0);
 
@@ -140,22 +157,22 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       const cycleMs = Math.max(3400, doc.lines.length * 3400);
       const elapsed =
         typeof performance !== "undefined"
-          ? Math.max(0, performance.now() - SHARED_CD_ORIGIN_PERF)
+          ? Math.max(0, performance.now() - SHARED_CASSETTE_ORIGIN_PERF)
           : 0;
       return reducedMotion ? 1600 : elapsed % cycleMs;
     }
     return positionMs;
   }, [autoPlayDemo, doc.lines.length, reducedMotion]);
 
-  const [snap, setSnap] = useState<DiscreteCdLyricSnapshot>(() =>
-    extractCdSnapshot(doc, initialPos)
+  const [snap, setSnap] = useState<DiscreteCassetteLyricSnapshot>(() =>
+    extractCassetteSnapshot(doc, initialPos)
   );
   const snapKeyRef = useRef(snap.key);
   snapKeyRef.current = snap.key;
 
   useEffect(() => {
     if (staticCard) {
-      const next = extractCdSnapshot(doc, positionMs);
+      const next = extractCassetteSnapshot(doc, positionMs);
       if (next.key !== snapKeyRef.current) {
         snapKeyRef.current = next.key;
         setSnap(next);
@@ -173,7 +190,8 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     const tick = (nowPerf: number) => {
       if (disposed) return;
       const p = propsRef.current;
-      const dt = lastPerf === 0 ? 16.6667 : Math.min(48, Math.max(1, nowPerf - lastPerf));
+      const dt =
+        lastPerf === 0 ? 16.6667 : Math.min(48, Math.max(1, nowPerf - lastPerf));
       lastPerf = nowPerf;
       const cycleMs = Math.max(3400, p.doc.lines.length * 3400);
 
@@ -181,7 +199,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       if (p.autoPlayDemo) {
         renderPosMs = p.reducedMotion
           ? 1600
-          : (nowPerf - SHARED_CD_ORIGIN_PERF) % cycleMs;
+          : (nowPerf - SHARED_CASSETTE_ORIGIN_PERF) % cycleMs;
       } else {
         const targetPosMs = p.clockAnchorRef?.current
           ? resolveAnchoredTargetMs(p.clockAnchorRef.current, nowPerf)
@@ -191,24 +209,29 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           p.doc.trackKey,
           targetPosMs,
           nowPerf,
-          p.clockAnchorRef?.current ? p.clockAnchorRef.current.isPlaying : p.isPlaying,
-          p.clockAnchorRef?.current ? p.clockAnchorRef.current.playbackRate : p.playbackRate,
+          p.clockAnchorRef?.current
+            ? p.clockAnchorRef.current.isPlaying
+            : p.isPlaying,
+          p.clockAnchorRef?.current
+            ? p.clockAnchorRef.current.playbackRate
+            : p.playbackRate,
           p.reducedMotion
         );
       }
 
-      // Smooth GPU beat-reactive pulse on the acrylic CD jewel case
+      // Smooth GPU beat-reactive pulse on the cassette body
       const rawAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
-      const targetBeat = rawAudio.active && !p.reducedMotion ? rawAudio.beatPulse : 0;
-      const alpha = 1 - Math.exp(-dt / 75);
+      const targetBeat =
+        rawAudio.active && !p.reducedMotion ? rawAudio.beatPulse : 0;
+      const alpha = 1 - Math.exp(-dt / 80);
       beatRef.current =
         Math.abs(targetBeat - beatRef.current) < 0.002
           ? targetBeat
           : beatRef.current + (targetBeat - beatRef.current) * alpha;
 
-      if (cdWrapRef.current) {
-        const scale = 1 + beatRef.current * 0.032;
-        cdWrapRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      if (cassetteWrapRef.current) {
+        const scale = 1 + beatRef.current * 0.026;
+        cassetteWrapRef.current.style.transform = `scale(${scale.toFixed(4)})`;
       }
 
       // Smooth hairline progress bar updated imperatively on GPU transform
@@ -216,12 +239,15 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       if (progressBarRef.current && frame.line) {
         const lStart = frame.line.startMs ?? 0;
         const lEnd = Math.max(lStart + 100, frame.line.endMs ?? lStart + 1000);
-        const prog = Math.max(0, Math.min(1, (renderPosMs - lStart) / (lEnd - lStart)));
+        const prog = Math.max(
+          0,
+          Math.min(1, (renderPosMs - lStart) / (lEnd - lStart))
+        );
         progressBarRef.current.style.transform = `scaleX(${prog.toFixed(4)})`;
       }
 
       // Commit React ONLY on discrete word/line transitions
-      const next = extractCdSnapshot(p.doc, renderPosMs);
+      const next = extractCassetteSnapshot(p.doc, renderPosMs);
       if (next.key !== snapKeyRef.current) {
         snapKeyRef.current = next.key;
         setSnap(next);
@@ -245,49 +271,49 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
   return (
     <div
-      aria-label={snap.lineText || "Constellation CD Player"}
-      className={`lyric-stage cd-player-stage mode-${mode} ${
+      aria-label={snap.lineText || "Constellation Cassette Player"}
+      className={`lyric-stage cassette-player-stage mode-${mode} ${
         reducedMotion ? "is-reduced-motion" : ""
       } ${shouldSpin ? "is-spinning" : "is-paused"}`}
     >
       {/* Left column: Minimalist editorial word-synced lyrics */}
-      <div className="cd-lyrics-col" aria-hidden="true">
+      <div className="cassette-lyrics-col" aria-hidden="true">
         {mode !== "card" && (
-          <div className="cd-eyebrow">
-            <span className="cd-eyebrow-star">✦</span>
-            <span>{shouldSpin ? "NOW SPINNING" : "PAUSED"}</span>
+          <div className="cassette-eyebrow">
+            <span className="cassette-eyebrow-dot" />
+            <span>{shouldSpin ? "SIDE B · PLAYING" : "SIDE B · PAUSED"}</span>
           </div>
         )}
 
         {mode !== "card" && snap.prevLineText && (
           <div
-            className="cd-lyric-line is-prev"
-            style={{ fontSize: `${Math.max(0.88, 1.02 * sizeScale)}rem` }}
+            className="cassette-lyric-line is-prev"
+            style={{ fontSize: `${Math.max(0.86, 1.0 * sizeScale)}rem` }}
           >
             {snap.prevLineText}
           </div>
         )}
 
         <div
-          key={`cd-active-${snap.lineIndex}`}
-          className="cd-lyric-line is-active"
+          key={`cassette-active-${snap.lineIndex}`}
+          className="cassette-lyric-line is-active"
           style={{
             fontSize:
               mode === "card"
-                ? "0.86rem"
-                : `${Math.min(2.35, Math.max(1.32, 1.78 * sizeScale))}rem`,
+                ? "0.84rem"
+                : `${Math.min(2.3, Math.max(1.28, 1.72 * sizeScale))}rem`,
           }}
         >
           {snap.hidden || snap.words.length === 0 ? (
-            <span className="cd-word is-upcoming">♪ ···</span>
+            <span className="cassette-word is-upcoming">♪ ···</span>
           ) : (
             snap.words.map((w, idx) => {
               const cls =
                 idx < snap.activeWordIndex
-                  ? "cd-word is-passed"
+                  ? "cassette-word is-passed"
                   : idx === snap.activeWordIndex
-                    ? "cd-word is-current"
-                    : "cd-word is-upcoming";
+                    ? "cassette-word is-current"
+                    : "cassette-word is-upcoming";
               return (
                 <span key={`${snap.lineIndex}-w-${idx}`} className={cls}>
                   {w.text}
@@ -297,44 +323,91 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           )}
         </div>
 
-        <div className="cd-progress-track">
+        <div className="cassette-progress-track">
           <div
             ref={progressBarRef}
-            className="cd-progress-fill"
+            className="cassette-progress-fill"
             style={{ transform: `scaleX(${snap.lineProgress.toFixed(3)})` }}
           />
         </div>
 
         {mode !== "card" && snap.nextLineText && (
           <div
-            className="cd-lyric-line is-next"
-            style={{ fontSize: `${Math.max(0.85, 0.98 * sizeScale)}rem` }}
+            className="cassette-lyric-line is-next"
+            style={{ fontSize: `${Math.max(0.84, 0.96 * sizeScale)}rem` }}
           >
             {snap.nextLineText}
           </div>
         )}
       </div>
 
-      {/* Right column: Extracted transparent acrylic CD jewel case + spinning sakura disc */}
-      <div className="cd-player-col" aria-hidden="true">
-        <div ref={cdWrapRef} className="cd-jewel-wrap">
-          <div className="cd-ambient-glow" />
-          <div className="cd-sparkle s1">✦</div>
-          <div className="cd-sparkle s2">·</div>
-          <div className="cd-sparkle s3">✦</div>
+      {/* Right column: Layered animated transparent Sony FX 60 cassette player */}
+      <div className="cassette-player-col" aria-hidden="true">
+        <div ref={cassetteWrapRef} className="cassette-body-wrap">
+          <div className="cassette-ambient-glow" />
+
+          {/* Rotating dark magnetic tape coil */}
           <img
-            src={cdFlowerDisc}
+            src={cassetteTapeCoil}
             alt=""
             draggable={false}
-            className="cd-disc-img"
+            className="cassette-layer cassette-tape-coil"
           />
+
+          {/* Routed magnetic tape ribbon & center pressure pad */}
           <img
-            src={cdCaseShell}
+            src={cassetteTapeRibbon}
             alt=""
             draggable={false}
-            className="cd-shell-img"
+            className="cassette-layer cassette-tape-ribbon"
           />
-          <div className="cd-glass-sheen" />
+
+          {/* Rotating spoked white reels (different angular velocities for realism) */}
+          <img
+            src={cassetteReelLeft}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-reel cassette-reel-left"
+          />
+          <img
+            src={cassetteReelRight}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-reel cassette-reel-right"
+          />
+
+          {/* Rotating corner guide rollers */}
+          <img
+            src={cassetteRollerLeft}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-roller cassette-roller-left"
+          />
+          <img
+            src={cassetteRollerRight}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-roller cassette-roller-right"
+          />
+
+          {/* Crystal-clear acrylic cassette shell */}
+          <img
+            src={cassetteShell}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-shell"
+          />
+
+          {/* Crisp printed FX 60 / SONY / B label */}
+          <img
+            src={cassetteLabel}
+            alt=""
+            draggable={false}
+            className="cassette-layer cassette-label"
+          />
+
+          {/* Subtle diagonal acrylic sheen sweep */}
+          <div className="cassette-glass-sheen" />
         </div>
       </div>
     </div>

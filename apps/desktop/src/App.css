@@ -2459,8 +2459,8 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-/* 9. CONSTELLATION (id: "constellation" — Minimalist Dark-Glass Acrylic CD Player + Editorial Lyrics) */
-@keyframes auroraCdSpin {
+/* 9. CONSTELLATION (id: "constellation" — Transparent Sony FX 60 Cassette Player + Editorial Lyrics) */
+@keyframes auroraCassetteSpin {
   from {
     transform: rotate(0deg);
   }
@@ -2469,31 +2469,31 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-@keyframes auroraCdSheen {
+@keyframes auroraCassetteSheen {
   0%,
   100% {
-    opacity: 0.14;
-    transform: translate3d(-18%, -10%, 0) rotate(-18deg);
+    opacity: 0.1;
+    transform: translate3d(-24%, -10%, 0) rotate(-18deg);
   }
   50% {
-    opacity: 0.32;
-    transform: translate3d(18%, 10%, 0) rotate(-18deg);
+    opacity: 0.26;
+    transform: translate3d(24%, 10%, 0) rotate(-18deg);
   }
 }
 
-@keyframes auroraCdSparkle {
+@keyframes auroraCassettePulseDot {
   0%,
   100% {
-    opacity: 0.28;
-    transform: scale(0.84);
+    opacity: 0.55;
+    transform: scale(0.9);
   }
   50% {
-    opacity: 0.92;
-    transform: scale(1.16);
+    opacity: 1;
+    transform: scale(1.15);
   }
 }
 
-@keyframes auroraCdLineIn {
+@keyframes auroraCassetteLineIn {
   from {
     opacity: 0;
     transform: translate3d(0, 8px, 0);
@@ -2504,7 +2504,7 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-.cd-player-stage {
+.cassette-player-stage {
   position: relative;
   width: 100%;
   height: 100%;
@@ -2513,20 +2513,20 @@ html[data-aurora-view="now-playing"] body {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(20px, 4vw, 56px);
-  padding: 0 clamp(14px, 3vw, 48px);
+  gap: clamp(18px, 3.6vw, 52px);
+  padding: 0 clamp(14px, 3vw, 46px);
   pointer-events: none;
   box-sizing: border-box;
 }
 
-.cd-player-stage.mode-card {
-  gap: 10px;
-  padding: 0 12px;
+.cassette-player-stage.mode-card {
+  gap: 8px;
+  padding: 0 10px;
 }
 
-.cd-lyrics-col {
+.cassette-lyrics-col {
   flex: 1 1 0;
-  max-width: 520px;
+  max-width: 500px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2535,28 +2535,35 @@ html[data-aurora-view="now-playing"] body {
   gap: 10px;
 }
 
-.cd-player-stage.mode-card .cd-lyrics-col {
-  gap: 6px;
+.cassette-player-stage.mode-card .cassette-lyrics-col {
+  gap: 5px;
 }
 
-.cd-eyebrow {
+.cassette-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(249, 214, 227, 0.72);
+  color: rgba(208, 224, 248, 0.74);
   margin-bottom: 2px;
 }
 
-.cd-eyebrow-star {
-  font-size: 0.78rem;
-  color: #f7c7d8;
+.cassette-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ec5ff;
+  box-shadow: 0 0 8px rgba(158, 197, 255, 0.85);
 }
 
-.cd-lyric-line {
+.cassette-player-stage.is-spinning .cassette-eyebrow-dot {
+  animation: auroraCassettePulseDot 1.8s ease-in-out infinite;
+}
+
+.cassette-lyric-line {
   width: 100%;
   line-height: 1.24;
   letter-spacing: -0.02em;
@@ -2564,33 +2571,33 @@ html[data-aurora-view="now-playing"] body {
   text-overflow: ellipsis;
 }
 
-.cd-lyric-line.is-prev {
+.cassette-lyric-line.is-prev {
   font-weight: 500;
   color: rgba(255, 255, 255, 0.34);
   white-space: nowrap;
 }
 
-.cd-lyric-line.is-next {
+.cassette-lyric-line.is-next {
   font-weight: 400;
   color: rgba(255, 255, 255, 0.28);
   white-space: nowrap;
 }
 
-.cd-lyric-line.is-active {
+.cassette-lyric-line.is-active {
   display: flex;
   flex-wrap: wrap;
   gap: 0 0.28em;
   font-weight: 700;
   color: #ffffff;
-  animation: auroraCdLineIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: auroraCassetteLineIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.cd-player-stage.mode-card .cd-lyric-line.is-active {
+.cassette-player-stage.mode-card .cassette-lyric-line.is-active {
   line-height: 1.18;
   animation: none;
 }
 
-.cd-word {
+.cassette-word {
   display: inline-block;
   transition:
     color 180ms ease,
@@ -2598,22 +2605,22 @@ html[data-aurora-view="now-playing"] body {
     text-shadow 220ms ease;
 }
 
-.cd-word.is-passed {
+.cassette-word.is-passed {
   color: rgba(255, 255, 255, 0.92);
 }
 
-.cd-word.is-current {
+.cassette-word.is-current {
   color: #ffffff;
   text-shadow:
-    0 0 18px rgba(249, 200, 218, 0.62),
-    0 2px 10px rgba(0, 0, 0, 0.45);
+    0 0 18px rgba(176, 210, 255, 0.68),
+    0 2px 10px rgba(0, 0, 0, 0.48);
 }
 
-.cd-word.is-upcoming {
+.cassette-word.is-upcoming {
   color: rgba(255, 255, 255, 0.4);
 }
 
-.cd-progress-track {
+.cassette-progress-track {
   width: min(100%, 240px);
   height: 2px;
   border-radius: 999px;
@@ -2622,61 +2629,59 @@ html[data-aurora-view="now-playing"] body {
   margin-top: 2px;
 }
 
-.cd-player-stage.mode-card .cd-progress-track {
+.cassette-player-stage.mode-card .cassette-progress-track {
   width: 68%;
   height: 1.5px;
 }
 
-.cd-progress-fill {
+.cassette-progress-fill {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: linear-gradient(90deg, #f5bfd4 0%, #ffffff 100%);
-  box-shadow: 0 0 10px rgba(245, 191, 212, 0.72);
+  background: linear-gradient(90deg, #9ec5ff 0%, #f1f6ff 100%);
+  box-shadow: 0 0 10px rgba(158, 197, 255, 0.72);
   will-change: transform;
 }
 
-.cd-player-col {
+.cassette-player-col {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.cd-jewel-wrap {
+.cassette-body-wrap {
   position: relative;
-  width: clamp(190px, 24vw, 290px);
-  height: clamp(190px, 24vw, 290px);
+  width: clamp(240px, 32vw, 410px);
+  aspect-ratio: 840 / 537;
   transform-origin: center center;
   will-change: transform;
   flex-shrink: 0;
+  border-radius: 6px;
 }
 
-.cd-player-stage.mode-overlay .cd-jewel-wrap {
-  width: clamp(210px, 26vh, 300px);
-  height: clamp(210px, 26vh, 300px);
+.cassette-player-stage.mode-overlay .cassette-body-wrap {
+  width: clamp(260px, 36vw, 440px);
 }
 
-.cd-player-stage.mode-card .cd-jewel-wrap {
-  width: 82px;
-  height: 82px;
+.cassette-player-stage.mode-card .cassette-body-wrap {
+  width: 106px;
 }
 
-.cd-ambient-glow {
+.cassette-ambient-glow {
   position: absolute;
-  inset: -14%;
-  border-radius: 50%;
+  inset: -14% -10%;
+  border-radius: 26%;
   background: radial-gradient(
-    circle,
-    rgba(247, 196, 215, 0.28) 0%,
-    rgba(164, 146, 218, 0.12) 42%,
-    transparent 70%
+    ellipse at center,
+    rgba(138, 178, 240, 0.24) 0%,
+    rgba(96, 122, 192, 0.12) 44%,
+    transparent 74%
   );
   pointer-events: none;
 }
 
-.cd-disc-img,
-.cd-shell-img {
+.cassette-layer {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2686,86 +2691,123 @@ html[data-aurora-view="now-playing"] body {
   pointer-events: none;
 }
 
-.cd-disc-img {
+.cassette-tape-coil {
   z-index: 1;
+  inset: auto;
+  left: 4.139%;
+  top: 7.189%;
+  width: 47.351%;
+  height: 74.093%;
   transform-origin: 50% 50%;
   will-change: transform;
-  animation: auroraCdSpin 18s linear infinite;
+  animation: auroraCassetteSpin 14s linear infinite;
   animation-play-state: paused;
 }
 
-.cd-player-stage.is-spinning .cd-disc-img {
+.cassette-tape-ribbon {
+  z-index: 2;
+}
+
+.cassette-reel {
+  z-index: 3;
+  inset: auto;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation-name: auroraCassetteSpin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: paused;
+}
+
+.cassette-reel-left {
+  left: 16.556%;
+  top: 26.619%;
+  width: 22.517%;
+  height: 35.233%;
+  animation-duration: 4.2s;
+}
+
+.cassette-reel-right {
+  left: 59.313%;
+  top: 26.554%;
+  width: 22.517%;
+  height: 35.233%;
+  animation-duration: 5.8s;
+}
+
+.cassette-roller {
+  z-index: 4;
+  inset: auto;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation-name: auroraCassetteSpin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-duration: 3.1s;
+  animation-play-state: paused;
+}
+
+.cassette-roller-left {
+  left: 5.339%;
+  top: 78.756%;
+  width: 10.596%;
+  height: 16.58%;
+}
+
+.cassette-roller-right {
+  left: 83.237%;
+  top: 79.663%;
+  width: 10.596%;
+  height: 16.58%;
+}
+
+.cassette-player-stage.is-spinning .cassette-tape-coil,
+.cassette-player-stage.is-spinning .cassette-reel,
+.cassette-player-stage.is-spinning .cassette-roller {
   animation-play-state: running;
 }
 
-.cd-shell-img {
-  z-index: 2;
-  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.45));
+.cassette-shell {
+  z-index: 5;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.52));
 }
 
-.cd-player-stage.mode-card .cd-shell-img {
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
+.cassette-player-stage.mode-card .cassette-shell {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
 }
 
-.cd-glass-sheen {
+.cassette-label {
+  z-index: 6;
+}
+
+.cassette-glass-sheen {
   position: absolute;
-  inset: 8%;
-  z-index: 3;
-  border-radius: 8px;
+  inset: 2%;
+  z-index: 7;
+  border-radius: 5px;
+  overflow: hidden;
   background: linear-gradient(
     115deg,
     transparent 34%,
-    rgba(255, 255, 255, 0.18) 50%,
+    rgba(255, 255, 255, 0.16) 50%,
     transparent 66%
   );
   pointer-events: none;
   mix-blend-mode: screen;
-  opacity: 0.2;
-  animation: auroraCdSheen 8s ease-in-out infinite;
+  opacity: 0.18;
+  animation: auroraCassetteSheen 7.5s ease-in-out infinite;
 }
 
-.cd-player-stage.is-paused .cd-glass-sheen,
-.cd-player-stage.is-reduced-motion .cd-glass-sheen {
+.cassette-player-stage.is-paused .cassette-glass-sheen,
+.cassette-player-stage.is-reduced-motion .cassette-glass-sheen {
   animation: none;
 }
 
-.cd-sparkle {
-  position: absolute;
-  z-index: 4;
-  color: rgba(255, 240, 246, 0.85);
-  font-size: 0.8rem;
-  pointer-events: none;
-  animation: auroraCdSparkle 3.6s ease-in-out infinite;
-}
-
-.cd-sparkle.s1 {
-  top: -4%;
-  right: 4%;
-  font-size: 0.9rem;
-}
-
-.cd-sparkle.s2 {
-  bottom: 12%;
-  right: -5%;
-  font-size: 1.15rem;
-  animation-delay: -1.4s;
-}
-
-.cd-sparkle.s3 {
-  bottom: -2%;
-  left: 6%;
-  font-size: 0.68rem;
-  animation-delay: -2.4s;
-}
-
-.cd-player-stage.mode-card .cd-sparkle,
-.cd-player-stage.is-reduced-motion .cd-sparkle {
-  animation: none;
-  opacity: 0.55;
-}
-
-.cd-player-stage.is-reduced-motion .cd-disc-img,
-.cd-player-stage.is-reduced-motion .cd-lyric-line.is-active {
+.cassette-player-stage.is-reduced-motion .cassette-tape-coil,
+.cassette-player-stage.is-reduced-motion .cassette-reel,
+.cassette-player-stage.is-reduced-motion .cassette-roller,
+.cassette-player-stage.is-reduced-motion .cassette-eyebrow-dot,
+.cassette-player-stage.is-reduced-motion .cassette-lyric-line.is-active {
   animation: none !important;
 }
 

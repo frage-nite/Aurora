@@ -152,12 +152,12 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     category: "Motion scenes",
     name: "Constellation",
     description:
-      "Editorial left-side synced lyrics paired with a spinning crystal acrylic sakura CD player on the right.",
+      "Editorial left-side synced lyrics paired with a transparent animated Sony FX 60 cassette player on the right.",
     heroGradient:
-      "radial-gradient(circle at 74% 50%, rgba(244, 186, 208, 0.24) 0%, rgba(124, 108, 178, 0.34) 28%, transparent 56%), radial-gradient(circle at 30% 44%, rgba(36, 42, 114, 0.88) 0%, #0f1234 64%, #060714 100%)",
+      "radial-gradient(circle at 74% 50%, rgba(158, 197, 255, 0.22) 0%, rgba(84, 108, 168, 0.30) 30%, transparent 58%), radial-gradient(circle at 28% 44%, rgba(28, 36, 78, 0.92) 0%, #0d1228 64%, #050712 100%)",
     cardGradient:
-      "radial-gradient(circle at 78% 52%, rgba(244, 186, 208, 0.34) 0%, rgba(136, 120, 192, 0.36) 30%, transparent 58%), linear-gradient(135deg, #12153a 0%, #242454 58%, #16152f 100%)",
-    accentHex: "#f5c6d6",
+      "radial-gradient(circle at 78% 52%, rgba(158, 197, 255, 0.30) 0%, rgba(92, 118, 178, 0.34) 32%, transparent 58%), linear-gradient(135deg, #0e142c 0%, #1c284a 58%, #101424 100%)",
+    accentHex: "#9ec5ff",
     demoLines: [
       "Call me up when the stars come out",
       "We could drive till the road runs dry",
