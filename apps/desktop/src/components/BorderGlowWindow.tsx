@@ -19,6 +19,7 @@ import {
   stepAndDrawDissolveParticles,
 } from "../utils/borderDissolve";
 import { CornerBloomOverlay } from "./CornerBloomOverlay";
+import { RenderErrorBoundary } from "./RenderErrorBoundary";
 
 interface BorderGlowWindowProps {
   appState: AuroraAppState;
@@ -541,11 +542,13 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
         )}
 
         {showBloomCorners && (
-          <CornerBloomOverlay
-            mode="screen-border"
-            reducedMotion={reducedMotion}
-            beatPulse={audioFeatures.active ? audioFeatures.beatPulse : 0}
-          />
+          <RenderErrorBoundary resetKey={`${prefs.lyricStyle}::${prefs.borderEnabled}`}>
+            <CornerBloomOverlay
+              mode="screen-border"
+              reducedMotion={reducedMotion}
+              beatPulse={audioFeatures.active ? audioFeatures.beatPulse : 0}
+            />
+          </RenderErrorBoundary>
         )}
       </div>
 

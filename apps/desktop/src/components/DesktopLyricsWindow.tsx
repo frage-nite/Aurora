@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AudioFeatures, AuroraAppState, LyricStyleId } from "../types/aurora";
 import { LiveClockAnchor, synthesizeTimedLinesFromPlain } from "../utils/wordSync";
 import { LyricStyleRenderer } from "./LyricStyleRenderer";
+import { RenderErrorBoundary } from "./RenderErrorBoundary";
 
 type BloomBackdropTone = "black-mode" | "dark-wallpaper" | "light-wallpaper";
 
@@ -95,24 +96,28 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
         data-playing={selectedSession.timeline.status === "Playing"}
         data-bloom-backdrop={styleId === "web" ? bloomBackdropTone : undefined}
       >
-        <LyricStyleRenderer
-          styleId={styleId}
-          doc={pacedDoc}
-          positionMs={positionMs}
-          preferences={prefs}
-          palette={palette}
-          audioFeatures={audioFeatures}
-          mode="overlay"
-          reducedMotion={prefs.pauseAnimations || prefs.reducedMotionOverride}
-          isPlaying={selectedSession.timeline.status === "Playing"}
-          playbackRate={
-            selectedSession.timeline.playbackRate > 0
-              ? selectedSession.timeline.playbackRate
-              : 1
-          }
-          clockAnchorRef={clockAnchorRef}
-          audioFeaturesRef={audioFeaturesRef}
-        />
+        <RenderErrorBoundary
+          resetKey={`${styleId}::${pacedDoc.trackKey}`}
+        >
+          <LyricStyleRenderer
+            styleId={styleId}
+            doc={pacedDoc}
+            positionMs={positionMs}
+            preferences={prefs}
+            palette={palette}
+            audioFeatures={audioFeatures}
+            mode="overlay"
+            reducedMotion={prefs.pauseAnimations || prefs.reducedMotionOverride}
+            isPlaying={selectedSession.timeline.status === "Playing"}
+            playbackRate={
+              selectedSession.timeline.playbackRate > 0
+                ? selectedSession.timeline.playbackRate
+                : 1
+            }
+            clockAnchorRef={clockAnchorRef}
+            audioFeaturesRef={audioFeaturesRef}
+          />
+        </RenderErrorBoundary>
       </main>
     );
   }

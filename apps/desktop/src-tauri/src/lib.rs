@@ -474,9 +474,6 @@ fn ensure_window_above_raw(above_raw: isize, below_raw: isize) {
 }
 
 fn restack_overlay_layers_if_needed(app: &AppHandle, black_background: bool) {
-    if !black_background {
-        return;
-    }
     let windows = app.webview_windows();
     let border_hwnds: Vec<isize> = windows
         .iter()
@@ -493,10 +490,14 @@ fn restack_overlay_layers_if_needed(app: &AppHandle, black_background: bool) {
         .map(|(_, w)| window_raw_hwnd(w))
         .filter(|&h| h != 0)
         .collect();
+    // Always keep desktop lyrics strictly above the border / Bloom flowers window
     for &lh in &lyrics_hwnds {
         for &bh in &border_hwnds {
             ensure_window_above_raw(lh, bh);
         }
+    }
+    if !black_background {
+        return;
     }
     if let Some(np) = windows.get("now-playing") {
         let nh = window_raw_hwnd(np);
@@ -759,7 +760,7 @@ fn sync_windows_for_state(
                 &label,
                 WebviewUrl::App("index.html?view=lyrics".into()),
             )
-            .title("Aurora Desktop Lyrics")
+            .title("Aurora Lyrics Overlay")
             .transparent(true)
             .decorations(false)
             .always_on_top(true)
@@ -1726,7 +1727,7 @@ fn acquire_single_instance_lock() -> Option<isize> {
             return None;
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            let title: Vec<u16> = "Aurora Desktop Lyrics\0".encode_utf16().collect();
+            let title: Vec<u16> = "Aurora\0".encode_utf16().collect();
             let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
             if hwnd != 0 {
                 let _ = ShowWindow(hwnd, SW_RESTORE);

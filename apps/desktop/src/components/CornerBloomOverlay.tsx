@@ -37,12 +37,21 @@ function getOrBuildGrid(
 ): AsciiFlowerGrid | null {
   const key = `${cols}x${rows}`;
   const cached = gridCache.get(key);
-  if (cached) return cached;
-  const built = buildAsciiFlowerGridFromImage(img, cols, rows);
-  if (built) {
-    gridCache.set(key, built);
+  if (
+    cached &&
+    cached.cells.length > 0 &&
+    (!cached.bakedCanvas ||
+      (cached.bakedCanvas.width > 0 && cached.bakedCanvas.height > 0))
+  ) {
+    return cached;
   }
-  return built;
+  gridCache.delete(key);
+  const built = buildAsciiFlowerGridFromImage(img, cols, rows);
+  if (built && built.cells.length > 0) {
+    gridCache.set(key, built);
+    return built;
+  }
+  return null;
 }
 
 /**
@@ -183,8 +192,8 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
         ambientState = createInitialAsciiAmbient(blRect, trRect, layerW, layerH, count);
       }
 
-      if (!animateLive && flowerGrid) {
-        renderCorners(0, 0, true);
+      if (flowerGrid) {
+        renderCorners(0, 0, !animateLive);
       }
     };
 
@@ -194,22 +203,31 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
         if (cancelled) return;
         flowerGrid = getOrBuildGrid(img, density.cols, density.rows);
         syncGeometry();
-        if (!animateLive) {
-          renderCorners(0, 0, true);
-        }
+        // Always paint an immediate visible frame even in live mode (never stay blank if hidden on mount)
+        renderCorners(0, 0, !animateLive);
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        flowerGrid = null;
       };
       img.src = bloomCornerBl;
       if (img.complete && img.naturalWidth > 0) {
         flowerGrid = getOrBuildGrid(img, density.cols, density.rows);
         syncGeometry();
-        if (!animateLive) {
-          renderCorners(0, 0, true);
-        }
+        renderCorners(0, 0, !animateLive);
       }
     };
 
     syncGeometry();
     loadImg();
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !cancelled) {
+        syncGeometry();
+        renderCorners(0, beatPulseRef.current, !animateLive);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && layerRef.current) {
@@ -267,6 +285,7 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
     return () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("resize", syncGeometry);
       observer?.disconnect();
     };

@@ -60,6 +60,9 @@ interface AtlasWordEntry {
 
 interface GlFboResources {
   gl: WebGLRenderingContext;
+  maxTexSize: number;
+  atlasUploadedOk: boolean;
+  prevAtlasUploadedOk: boolean;
   quadProg: WebGLProgram;
   lensProg: WebGLProgram;
   posBuf: WebGLBuffer;
@@ -294,6 +297,9 @@ function initGlFboResources(canvas: HTMLCanvasElement): GlFboResources | null {
 
   return {
     gl,
+    maxTexSize: Math.min(2048, Math.max(512, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048)),
+    atlasUploadedOk: false,
+    prevAtlasUploadedOk: false,
     quadProg,
     lensProg,
     posBuf,
@@ -751,19 +757,118 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     };
   }, []);
 
+  // Use valid non-zero texture bounds (avoid 0x0 or out-of-range UVs that produce blank white boxes)
+  const isValidUv = (uv: [number, number, number, number]) =>
+    uv.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+    uv[2] > uv[0] &&
+    uv[3] > uv[1];
+
+  const renderFallback2D = (
+    ctx2d: CanvasRenderingContext2D,
+    snap: DrumFrameSnapshot,
+    layout: ReturnType<typeof computeGlyphDrumLayout>,
+    cssW: number,
+    cssH: number,
+    dprScale: number,
+    p: typeof propsRef.current
+  ) => {
+    ctx2d.setTransform(dprScale, 0, 0, dprScale, 0, 0);
+    ctx2d.clearRect(0, 0, cssW, cssH);
+    if (snap.hidden || layout.rows.length === 0) return;
+
+    const ordered = [...layout.rows].sort(
+      (a, b) => Math.abs(b.delta) - Math.abs(a.delta)
+    );
+    ctx2d.textAlign = "center";
+    ctx2d.textBaseline = "middle";
+
+    for (const row of ordered) {
+      if (row.opacity <= 0.01) continue;
+      ctx2d.save();
+      ctx2d.translate(cssW * 0.5, cssH * 0.5 + row.yPx);
+      ctx2d.scale(row.scaleX, row.scaleY);
+      ctx2d.globalAlpha = row.opacity;
+
+      const fontPx = Math.max(12, row.fontSizePx);
+      ctx2d.font = `${row.fontWeight} ${fontPx.toFixed(1)}px ${p.fontFamily}`;
+      const textW = ctx2d.measureText(row.text).width;
+      const boxW = textW + fontPx * 0.24;
+      const boxH = fontPx * 1.04;
+
+      if (row.cutoutStrength > 0.46) {
+        ctx2d.fillStyle = `rgb(${p.colors.cutoutRgb[0]}, ${p.colors.cutoutRgb[1]}, ${p.colors.cutoutRgb[2]})`;
+        ctx2d.shadowColor = "rgba(0, 0, 0, 0.36)";
+        ctx2d.shadowBlur = 10;
+        ctx2d.fillRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH);
+        ctx2d.shadowBlur = 0;
+        ctx2d.fillStyle = `rgb(${p.colors.cutoutInkRgb[0]}, ${p.colors.cutoutInkRgb[1]}, ${p.colors.cutoutInkRgb[2]})`;
+      } else {
+        ctx2d.fillStyle = `rgb(${p.colors.textRgb[0]}, ${p.colors.textRgb[1]}, ${p.colors.textRgb[2]})`;
+        ctx2d.shadowColor = "rgba(0, 0, 0, 0.45)";
+        ctx2d.shadowBlur = 8;
+      }
+      ctx2d.fillText(row.text, 0, 0);
+      ctx2d.restore();
+    }
+  };
+
+  const fallbackCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const renderSingleFrame = (nowPerf: number, renderPosMs: number, lensTime: number) => {
     const p = propsRef.current;
     const glCanvas = glCanvasRef.current;
     const atlasCanvas = atlasCanvasRef.current;
     const res = glResRef.current;
-    if (!glCanvas || !atlasCanvas || !res) return;
+    const fbCanvas = fallbackCanvasRef.current;
+    const { cssW, cssH, dprScale } = sizeRef.current;
+
+    const snap = extractFrameSnapshot(p.doc, renderPosMs);
+    const ms = motionStateRef.current;
+
+    // Automatic Canvas2D fallback when WebGL is unavailable, context is lost, or FBO fails
+    if (!glCanvas || !atlasCanvas || !res || res.gl.isContextLost()) {
+      if (fbCanvas) {
+        const pw = Math.max(1, Math.round(cssW * dprScale));
+        const ph = Math.max(1, Math.round(cssH * dprScale));
+        if (fbCanvas.width !== pw || fbCanvas.height !== ph) {
+          fbCanvas.width = pw;
+          fbCanvas.height = ph;
+        }
+        fbCanvas.style.display = "block";
+        if (glCanvas) glCanvas.style.display = "none";
+        const sizeScale =
+          p.mode === "card" ? 0.58 : (p.preferences.lyricSizePercent || 100) / 100;
+        const fbLayout = computeGlyphDrumLayout(
+          snap.words,
+          snap.activeWordIndex,
+          snap.activeWordIndex,
+          snap.activeWordElapsedMs,
+          sizeScale,
+          cssW,
+          cssH,
+          p.mode,
+          p.reducedMotion
+        );
+        const ctx2d = fbCanvas.getContext("2d");
+        if (ctx2d) {
+          renderFallback2D(ctx2d, snap, fbLayout, cssW, cssH, dprScale, p);
+        }
+      }
+      return;
+    }
+
+    if (fbCanvas && fbCanvas.style.display !== "none") {
+      fbCanvas.style.display = "none";
+    }
+    if (glCanvas.style.display === "none") {
+      glCanvas.style.display = "block";
+    }
 
     const { gl } = res;
     const pixW = glCanvas.width;
     const pixH = glCanvas.height;
-    const { cssW, cssH, dprScale } = sizeRef.current;
 
-    // Ensure FBO drumTexture matches canvas size cleanly
+    // Ensure FBO drumTexture matches canvas size cleanly and verify completeness
     if (res.fboW !== pixW || res.fboH !== pixH) {
       res.fboW = pixW;
       res.fboH = pixH;
@@ -787,10 +892,11 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         res.drumTex,
         0
       );
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        glResRef.current = null;
+        return;
+      }
     }
-
-    const snap = extractFrameSnapshot(p.doc, renderPosMs);
-    const ms = motionStateRef.current;
 
     const dt =
       ms.lastFramePerf > 0
@@ -816,6 +922,8 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         const tmpTex = res.prevAtlasTex;
         res.prevAtlasTex = res.atlasTex;
         res.atlasTex = tmpTex;
+        res.prevAtlasUploadedOk = res.atlasUploadedOk;
+        res.atlasUploadedOk = false;
         ms.exiting = {
           startPerf: nowPerf,
           scrollPos: ms.scrollPos,
@@ -900,9 +1008,11 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       p.colors.textRgb.join(","),
     ].join("|");
 
-    if (atlasSig !== atlasStateRef.current.sig && !snap.hidden) {
-      atlasStateRef.current.sig = atlasSig;
-      atlasStateRef.current.entries = buildLineWordAtlas(
+    if (
+      (atlasSig !== atlasStateRef.current.sig || !res.atlasUploadedOk) &&
+      !snap.hidden
+    ) {
+      const entries = buildLineWordAtlas(
         atlasCanvas,
         snap.words,
         layout.fontSizePx,
@@ -910,18 +1020,46 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         p.fontFamily,
         p.colors
       );
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, res.atlasTex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        atlasCanvas
-      );
+      const validAtlas =
+        entries.length > 0 &&
+        atlasCanvas.width > 0 &&
+        atlasCanvas.height > 0 &&
+        atlasCanvas.width <= res.maxTexSize &&
+        atlasCanvas.height <= res.maxTexSize;
+
+      if (validAtlas) {
+        // Clear any prior GL error before checking upload status
+        while (gl.getError() !== gl.NO_ERROR) {
+          // drain
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, res.atlasTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          atlasCanvas
+        );
+        const uploadErr = gl.getError();
+        if (uploadErr === gl.NO_ERROR) {
+          atlasStateRef.current.sig = atlasSig;
+          atlasStateRef.current.entries = entries;
+          res.atlasUploadedOk = true;
+        } else {
+          // Upload failed — clear sig so we switch to safe Canvas2D fallback (never draw blank white boxes!)
+          atlasStateRef.current.sig = "";
+          res.atlasUploadedOk = false;
+          glResRef.current = null;
+          return;
+        }
+      } else {
+        atlasStateRef.current.sig = "";
+        res.atlasUploadedOk = false;
+      }
     }
 
     // === PASS 1: Render 3-word perspective drum to GPU FBO ===
@@ -935,11 +1073,12 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       rows: typeof layout.rows,
       entries: AtlasWordEntry[],
       tex: WebGLTexture,
+      texReady: boolean,
       alphaMul: number,
       yOffsetPx: number,
       scaleMul: number
     ) => {
-      if (rows.length === 0 || alphaMul <= 0.01) return;
+      if (!texReady || rows.length === 0 || alphaMul <= 0.01) return;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(res.qAtlasLoc, 0);
@@ -950,7 +1089,8 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
 
       for (const row of ordered) {
         const entry = entries[row.index];
-        if (!entry) continue;
+        // NEVER draw a solid white cutout box without a valid uploaded glyph sprite!
+        if (!entry || !isValidUv(entry.uvPlain) || !isValidUv(entry.uvInk)) continue;
         const rowAlpha = row.opacity * alphaMul;
         if (rowAlpha <= 0.01) continue;
 
@@ -1077,6 +1217,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
           exitLayout.rows,
           ms.exiting.entries,
           res.prevAtlasTex,
+          res.prevAtlasUploadedOk,
           1 - exitEase,
           -14 * exitEase,
           1 - 0.1 * exitEase
@@ -1089,6 +1230,7 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
         layout.rows,
         atlasStateRef.current.entries,
         res.atlasTex,
+        res.atlasUploadedOk,
         layerAlpha,
         0,
         1
@@ -1204,6 +1346,12 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
       }`}
     >
       <canvas ref={glCanvasRef} className="glyph-drum-gl-canvas" aria-hidden="true" />
+      <canvas
+        ref={fallbackCanvasRef}
+        className="glyph-drum-gl-canvas"
+        style={{ display: "none", position: "absolute", inset: 0 }}
+        aria-hidden="true"
+      />
     </div>
   );
 };

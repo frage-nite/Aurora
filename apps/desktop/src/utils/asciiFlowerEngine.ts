@@ -418,7 +418,11 @@ export function drawAnimatedAsciiCornerFlower(
   }
 
   // Single GPU blit draws the entire velvet silhouette + all ~2,500 crisp ASCII glyphs (<0.08ms!)
-  if (grid.bakedCanvas) {
+  if (
+    grid.bakedCanvas &&
+    grid.bakedCanvas.width > 0 &&
+    grid.bakedCanvas.height > 0
+  ) {
     ctx.drawImage(grid.bakedCanvas, 0, bleedY, baseW, baseH);
 
     // Overlay only a sparse traveling moonlight shimmer on selected highlight glyphs
