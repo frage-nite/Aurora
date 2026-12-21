@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import bloomCornerBl from "../assets/bloom_corner_bl.png";
-import { AuroraAppState, UserPreferences } from "../types/aurora";
+import { AudioFeatures, AuroraAppState, UserPreferences } from "../types/aurora";
 import { resolveBorderGlowColors } from "../utils/borderColors";
 import {
   BorderCursorState,
@@ -23,6 +23,7 @@ import { RenderErrorBoundary } from "./RenderErrorBoundary";
 
 interface BorderGlowWindowProps {
   appState: AuroraAppState;
+  audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
   onControlMedia?: (action: "play_pause" | "next" | "previous") => void;
   onUpdatePrefs?: (patch: Partial<UserPreferences>) => void;
 }
@@ -35,11 +36,11 @@ function setElementMask(el: HTMLDivElement | null, maskValue: string): void {
 
 export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
   appState,
+  audioFeaturesRef,
   onControlMedia,
   onUpdatePrefs,
 }) => {
   const { preferences: prefs, palette, audioFeatures, arbitrated } = appState;
-  const [phase, setPhase] = useState(0);
   const [dockVisible, setDockVisible] = useState(false);
   const reducedMotion = prefs.pauseAnimations || prefs.reducedMotionOverride;
   const showBorderGlow = prefs.borderEnabled;
@@ -50,6 +51,8 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
   const isCornersOnly = prefs.borderTheme === "corners_only";
 
   const maskHostRef = useRef<HTMLDivElement | null>(null);
+  const borderGlowRef = useRef<HTMLDivElement | null>(null);
+  const borderPulseLayerRef = useRef<HTMLDivElement | null>(null);
   const particleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const flowerTemplateRef = useRef<NormalizedImageSample[]>([]);
   const flowerRectsRef = useRef<BorderRectLike[]>([]);
@@ -62,32 +65,81 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
   });
   const strengthRef = useRef(0);
   const lastMaskAppliedRef = useRef("none");
+  const lastMaskCoordRef = useRef<{ x: number; y: number; s: number }>({
+    x: -999,
+    y: -999,
+    s: -1,
+  });
+  const particlesWereActiveRef = useRef(false);
+  const audioRef = useRef(audioFeatures);
+  audioRef.current = audioFeatures;
 
+  // Drive border glow pulse/breathing/music-sync PURELY via GPU opacity on refs (0 React re-renders,
+  // 0 full-screen box-shadow blur re-rasterizations that previously froze the cursor dissolve circle on beats).
   useEffect(() => {
     if (
       !showBorderGlow ||
       prefs.borderAnimation === "static" ||
       reducedMotion
     ) {
+      if (borderGlowRef.current) {
+        borderGlowRef.current.style.opacity = String(prefs.borderIntensity);
+      }
+      if (borderPulseLayerRef.current) {
+        borderPulseLayerRef.current.style.opacity = "0";
+      }
       return;
     }
+
     let raf = 0;
-    let lastFrame = 0;
-    // Slow breathing/drift/glow border updates need only ~15fps, cutting full-screen
-    // SVG/box-shadow GPU repaints by 75% while keeping mouse-dissolve at full 60fps.
-    const frameBudgetMs = prefs.borderAnimation === "music_sync" ? 1000 / 30 : 1000 / 15;
+    let disposed = false;
     const start = performance.now();
+
     const tick = (now: number) => {
-      const dt = now - lastFrame;
-      if (dt >= frameBudgetMs - 1.1) {
-        lastFrame = dt > 120 ? now : lastFrame + frameBudgetMs;
-        setPhase((now - start) / 1000);
+      if (disposed) return;
+      const phase = (now - start) / 1000;
+      const liveAudio = audioFeaturesRef?.current ?? audioRef.current;
+
+      let dynamicIntensity = prefs.borderIntensity;
+      let pulseOpacity = 0;
+
+      if (prefs.borderAnimation === "music_sync") {
+        const pulse = liveAudio.active
+          ? liveAudio.beatPulse * 0.72 + liveAudio.rms * 0.28
+          : Math.abs(Math.sin(phase * 2.4)) * 0.18;
+        dynamicIntensity = Math.min(1, prefs.borderIntensity * (0.76 + pulse * 0.65));
+        pulseOpacity = Math.min(0.95, pulse * prefs.borderIntensity);
+      } else if (prefs.borderAnimation === "breathing") {
+        const wave = 0.5 + 0.5 * Math.sin(phase * 1.8);
+        dynamicIntensity = Math.min(1, prefs.borderIntensity * (0.55 + wave * 0.52));
+        pulseOpacity = wave * 0.42 * prefs.borderIntensity;
+      } else if (prefs.borderAnimation === "ambient_drift") {
+        const wave = 0.5 + 0.5 * Math.sin(phase * 0.65);
+        pulseOpacity = wave * 0.28 * prefs.borderIntensity;
       }
+
+      if (borderGlowRef.current) {
+        borderGlowRef.current.style.opacity = dynamicIntensity.toFixed(3);
+      }
+      if (borderPulseLayerRef.current) {
+        borderPulseLayerRef.current.style.opacity = pulseOpacity.toFixed(3);
+      }
+
       raf = requestAnimationFrame(tick);
     };
+
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [showBorderGlow, prefs.borderAnimation, reducedMotion]);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [
+    showBorderGlow,
+    prefs.borderAnimation,
+    prefs.borderIntensity,
+    reducedMotion,
+    audioFeaturesRef,
+  ]);
 
   const { c1, c2 } = resolveBorderGlowColors(prefs, palette);
 
@@ -185,8 +237,8 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
           sc.y = raw.y;
           sc.initialized = true;
         } else {
-          // Ultra-responsive tracking so the clear-through circle stays locked to the pointer
-          const lerp = 1 - Math.exp(-dt / 6.5);
+          // Near-instant tracking so the clear-through circle stays glued to the pointer
+          const lerp = 1 - Math.exp(-dt / 4.5);
           sc.x += (raw.x - sc.x) * lerp;
           sc.y += (raw.y - sc.y) * lerp;
         }
@@ -204,7 +256,7 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
         });
 
       const targetStrength = inZone ? 1 : 0;
-      const fadeRate = inZone ? 16 : 90;
+      const fadeRate = inZone ? 14 : 85;
       const alpha = 1 - Math.exp(-dt / fadeRate);
       strengthRef.current += (targetStrength - strengthRef.current) * alpha;
       if (Math.abs(targetStrength - strengthRef.current) < 0.008) {
@@ -213,10 +265,18 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
 
       const maskX = sc.initialized ? sc.x : raw.x;
       const maskY = sc.initialized ? sc.y : raw.y;
-      const maskVal = buildCursorDissolveMask(maskX, maskY, strengthRef.current);
-      if (maskVal !== lastMaskAppliedRef.current) {
-        lastMaskAppliedRef.current = maskVal;
-        setElementMask(maskHostRef.current, maskVal);
+      const prevMask = lastMaskCoordRef.current;
+      if (
+        Math.abs(maskX - prevMask.x) > 0.45 ||
+        Math.abs(maskY - prevMask.y) > 0.45 ||
+        Math.abs(strengthRef.current - prevMask.s) > 0.006
+      ) {
+        lastMaskCoordRef.current = { x: maskX, y: maskY, s: strengthRef.current };
+        const maskVal = buildCursorDissolveMask(maskX, maskY, strengthRef.current);
+        if (maskVal !== lastMaskAppliedRef.current) {
+          lastMaskAppliedRef.current = maskVal;
+          setElementMask(maskHostRef.current, maskVal);
+        }
       }
 
       const canvas = particleCanvasRef.current;
@@ -228,16 +288,20 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
         }
       }
 
-      const particlesMoving = stepAndDrawDissolveParticles(
-        canvasCtx,
-        particlesRef.current,
-        vw,
-        vh,
-        maskX,
-        maskY,
-        inZone,
-        reducedMotion
-      );
+      let particlesMoving = false;
+      if (inZone || particlesWereActiveRef.current) {
+        particlesMoving = stepAndDrawDissolveParticles(
+          canvasCtx,
+          particlesRef.current,
+          vw,
+          vh,
+          maskX,
+          maskY,
+          inZone,
+          reducedMotion
+        );
+        particlesWereActiveRef.current = particlesMoving;
+      }
 
       const cursorStillClosing =
         raw.active &&
@@ -403,27 +467,9 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
     return null;
   }
 
-  let dynamicIntensity = prefs.borderIntensity;
-  let bloomBoost = 0;
-  let driftOffset = 0;
-
-  if (prefs.borderAnimation === "music_sync") {
-    const pulse = audioFeatures.active
-      ? audioFeatures.beatPulse * 0.72 + audioFeatures.rms * 0.28
-      : Math.abs(Math.sin(phase * 2.4)) * 0.18;
-    dynamicIntensity = Math.min(1, prefs.borderIntensity * (0.76 + pulse * 0.65));
-    bloomBoost = pulse * 26;
-    driftOffset = (Math.sin(phase * 1.4) + 1) * 50;
-  } else if (prefs.borderAnimation === "ambient_drift") {
-    driftOffset = (Math.sin(phase * 0.65) + 1) * 50;
-  } else if (prefs.borderAnimation === "breathing") {
-    const wave = 0.5 + 0.5 * Math.sin(phase * 1.8);
-    dynamicIntensity = Math.min(1, prefs.borderIntensity * (0.55 + wave * 0.52));
-    bloomBoost = wave * 12;
-  }
-
-  const spread = Math.round(baseThickness * 1.9 + bloomBoost);
-  const midStop = Math.round(25 + driftOffset * 0.5);
+  const baseSpread = Math.round(baseThickness * 1.9);
+  const pulseSpread = Math.round(baseThickness * 1.9 + 18);
+  const midStop = 50;
 
   const selectedSession = arbitrated.selected;
   const isPlaying = selectedSession?.timeline.status === "Playing";
@@ -436,9 +482,10 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
       <div ref={maskHostRef} className="border-dissolve-mask">
         {showBorderGlow && isCornersOnly && (
           <div
+            ref={borderGlowRef}
             className="border-glow-root corners-only"
             aria-hidden="true"
-            style={{ opacity: dynamicIntensity }}
+            style={{ opacity: prefs.borderIntensity }}
           >
             <div
               className="corner-arc tl"
@@ -489,16 +536,30 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
 
         {showBorderGlow && !isCornersOnly && (
           <div
+            ref={borderGlowRef}
             className="border-glow-root full-frame"
             aria-hidden="true"
-            style={{ opacity: dynamicIntensity }}
+            style={{ opacity: prefs.borderIntensity }}
           >
+            {/* Static cached base glow wash — never re-rasterized on audio beats */}
             <div
               className="border-inner-wash"
               style={{
                 boxShadow: [
-                  `inset 0 0 ${Math.max(8, Math.round(spread * 0.55))}px 2px ${c1}cc`,
-                  `inset 0 0 ${Math.max(18, Math.round(spread * 1.45))}px 6px ${c2}88`,
+                  `inset 0 0 ${Math.max(8, Math.round(baseSpread * 0.55))}px 2px ${c1}cc`,
+                  `inset 0 0 ${Math.max(18, Math.round(baseSpread * 1.45))}px 6px ${c2}88`,
+                ].join(", "),
+              }}
+            />
+            {/* Static cached wider bloom wash modulated strictly via GPU opacity on music beats */}
+            <div
+              ref={borderPulseLayerRef}
+              className="border-inner-wash"
+              style={{
+                opacity: 0,
+                boxShadow: [
+                  `inset 0 0 ${Math.max(16, Math.round(pulseSpread * 0.72))}px 3px ${c1}`,
+                  `inset 0 0 ${Math.max(28, Math.round(pulseSpread * 1.6))}px 8px ${c2}cc`,
                 ].join(", "),
               }}
             />
@@ -546,7 +607,7 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
             <CornerBloomOverlay
               mode="screen-border"
               reducedMotion={reducedMotion}
-              beatPulse={audioFeatures.active ? audioFeatures.beatPulse : 0}
+              audioFeaturesRef={audioFeaturesRef}
             />
           </RenderErrorBoundary>
         )}

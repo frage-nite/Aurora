@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import bloomCornerBl from "../assets/bloom_corner_bl.png";
+import { AudioFeatures } from "../types/aurora";
 import {
   AsciiAmbientState,
   AsciiCornerRect,
@@ -14,6 +15,7 @@ interface CornerBloomOverlayProps {
   mode: "screen-border" | "hero" | "card";
   reducedMotion?: boolean;
   beatPulse?: number;
+  audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
 }
 
 const FLOWER_BLEED_X = 18;
@@ -63,6 +65,7 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
   mode,
   reducedMotion = false,
   beatPulse = 0,
+  audioFeaturesRef,
 }) => {
   const animateLive = !reducedMotion && (mode === "screen-border" || mode === "hero");
 
@@ -74,6 +77,8 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
   const ambientCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const beatPulseRef = useRef(0);
   beatPulseRef.current = reducedMotion ? 0 : Math.min(1, Math.max(0, beatPulse));
+  const audioRef = useRef(audioFeaturesRef);
+  audioRef.current = audioFeaturesRef;
 
   useEffect(() => {
     let cancelled = false;
@@ -253,7 +258,14 @@ export const CornerBloomOverlay: React.FC<CornerBloomOverlayProps> = ({
             prevTime = now;
             lastDraw = now;
             const timeSec = (now - startTime) / 1000;
-            const beat = beatPulseRef.current;
+            const liveAudio = audioRef.current?.current;
+            const beat = reducedMotion
+              ? 0
+              : liveAudio
+                ? liveAudio.active
+                  ? Math.min(1, Math.max(0, liveAudio.beatPulse))
+                  : 0
+                : beatPulseRef.current;
 
             renderCorners(timeSec, beat, false);
 

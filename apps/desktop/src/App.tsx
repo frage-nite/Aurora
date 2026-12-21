@@ -353,12 +353,6 @@ export const App: React.FC = () => {
 
     listen<AudioFeatures>("aurora://audio", (event) => {
       targetAudioRef.current = event.payload;
-      if (view === "border") {
-        setAppState((prev) => ({
-          ...prev,
-          audioFeatures: event.payload,
-        }));
-      }
     })
       .then((fn) => {
         unlistenAudio = fn;
@@ -560,6 +554,7 @@ export const App: React.FC = () => {
     return (
       <BorderGlowWindow
         appState={appState}
+        audioFeaturesRef={targetAudioRef}
         onControlMedia={controlMedia}
         onUpdatePrefs={updatePreferences}
       />
