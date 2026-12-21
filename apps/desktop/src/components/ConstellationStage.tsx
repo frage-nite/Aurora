@@ -53,6 +53,12 @@ interface DiscreteCassetteLyricSnapshot {
 const SHARED_CASSETTE_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
+// Angular velocities in degrees per second (at 1.0x playbackRate)
+const COIL_DEG_PER_SEC = 26;
+const LEFT_REEL_DEG_PER_SEC = 86;
+const RIGHT_REEL_DEG_PER_SEC = 62;
+const ROLLER_DEG_PER_SEC = 116;
+
 function extractCassetteSnapshot(
   doc: LyricsDocument,
   posMs: number
@@ -101,8 +107,12 @@ function extractCassetteSnapshot(
  * Pairs the layered transparent Sony FX 60 cassette player (spinning spoked reels,
  * guide rollers, magnetic tape coil, routed ribbon, frosted acrylic shell, and crisp
  * printed label) on the right side with minimalist editorial word-synced lyrics on
- * the left side. All continuous motion runs on GPU transforms with zero per-frame
- * React re-renders.
+ * the left side.
+ *
+ * Drives all reel, roller, coil, and beat-pulse motion directly on GPU transforms
+ * inside a continuous VSync requestAnimationFrame loop locked to live playback state
+ * (`clockAnchorRef` / `isPlaying` / `playbackRate`), holding exact angle when paused
+ * and resuming seamlessly when playback resumes — with zero per-frame React re-renders.
  */
 export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   doc,
@@ -117,9 +127,27 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   clockAnchorRef,
   audioFeaturesRef,
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const cassetteWrapRef = useRef<HTMLDivElement | null>(null);
+  const coilRef = useRef<HTMLImageElement | null>(null);
+  const leftReelRef = useRef<HTMLImageElement | null>(null);
+  const rightReelRef = useRef<HTMLImageElement | null>(null);
+  const leftRollerRef = useRef<HTMLImageElement | null>(null);
+  const rightRollerRef = useRef<HTMLImageElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const statusLabelRef = useRef<HTMLSpanElement | null>(null);
+
   const beatRef = useRef(0);
+  // Persistent rotation angles so pausing holds exact position with zero snap-back
+  const anglesRef = useRef({
+    coil: 0,
+    leftReel: 0,
+    rightReel: 0,
+    roller: 0,
+  });
+  const lastRenderPosRef = useRef<number>(positionMs);
+  const lastAdvancePerfRef = useRef<number>(0);
+  const lastLivePlayingRef = useRef<boolean | null>(null);
 
   const pllRef = useRef<PlaybackClockPll>({
     smoothedPosMs: positionMs,
@@ -172,7 +200,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
   useEffect(() => {
     if (staticCard) {
-      const next = extractCassetteSnapshot(doc, positionMs);
+      const next = extractCassetteSnapshot(doc, propsRef.current.positionMs);
       if (next.key !== snapKeyRef.current) {
         snapKeyRef.current = next.key;
         setSnap(next);
@@ -187,42 +215,110 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
     let lastPerf = 0;
     let disposed = false;
 
+    const applyAngles = () => {
+      const a = anglesRef.current;
+      if (coilRef.current) {
+        coilRef.current.style.transform = `rotate3d(0, 0, 1, ${a.coil.toFixed(2)}deg)`;
+      }
+      if (leftReelRef.current) {
+        leftReelRef.current.style.transform = `rotate3d(0, 0, 1, ${a.leftReel.toFixed(2)}deg)`;
+      }
+      if (rightReelRef.current) {
+        rightReelRef.current.style.transform = `rotate3d(0, 0, 1, ${a.rightReel.toFixed(2)}deg)`;
+      }
+      if (leftRollerRef.current) {
+        leftRollerRef.current.style.transform = `rotate3d(0, 0, 1, ${a.roller.toFixed(2)}deg)`;
+      }
+      if (rightRollerRef.current) {
+        rightRollerRef.current.style.transform = `rotate3d(0, 0, 1, ${a.roller.toFixed(2)}deg)`;
+      }
+    };
+
     const tick = (nowPerf: number) => {
       if (disposed) return;
       const p = propsRef.current;
       const dt =
-        lastPerf === 0 ? 16.6667 : Math.min(48, Math.max(1, nowPerf - lastPerf));
+        lastPerf === 0 ? 16.6667 : Math.min(48, Math.max(0, nowPerf - lastPerf));
       lastPerf = nowPerf;
       const cycleMs = Math.max(3400, p.doc.lines.length * 3400);
 
       let renderPosMs: number;
+      let effectivePlaying = false;
+      let effectiveRate = 1;
+
       if (p.autoPlayDemo) {
         renderPosMs = p.reducedMotion
           ? 1600
           : (nowPerf - SHARED_CASSETTE_ORIGIN_PERF) % cycleMs;
+        effectivePlaying = !p.reducedMotion;
+        effectiveRate = 1;
       } else {
-        const targetPosMs = p.clockAnchorRef?.current
-          ? resolveAnchoredTargetMs(p.clockAnchorRef.current, nowPerf)
+        const anchor = p.clockAnchorRef?.current;
+        const anchorPlaying = anchor ? anchor.isPlaying : p.isPlaying;
+        effectiveRate = anchor
+          ? anchor.playbackRate > 0
+            ? anchor.playbackRate
+            : 1
+          : p.playbackRate > 0
+            ? p.playbackRate
+            : 1;
+
+        const targetPosMs = anchor
+          ? resolveAnchoredTargetMs(anchor, nowPerf)
           : p.positionMs;
         renderPosMs = advanceSmoothPlaybackClock(
           pllRef.current,
           p.doc.trackKey,
           targetPosMs,
           nowPerf,
-          p.clockAnchorRef?.current
-            ? p.clockAnchorRef.current.isPlaying
-            : p.isPlaying,
-          p.clockAnchorRef?.current
-            ? p.clockAnchorRef.current.playbackRate
-            : p.playbackRate,
+          anchorPlaying,
+          effectiveRate,
           p.reducedMotion
         );
+
+        // Treat cassette as playing whenever live status is Playing OR the clock actually advanced
+        if (Math.abs(renderPosMs - lastRenderPosRef.current) > 0.25) {
+          lastAdvancePerfRef.current = nowPerf;
+        }
+        lastRenderPosRef.current = renderPosMs;
+        const recentlyAdvanced =
+          lastAdvancePerfRef.current > 0 &&
+          nowPerf - lastAdvancePerfRef.current < 260;
+
+        effectivePlaying = !p.reducedMotion && (anchorPlaying || recentlyAdvanced);
+      }
+
+      // Advance cassette reel/coil/roller rotation imperatively on GPU transforms
+      if (effectivePlaying && dt > 0) {
+        const sec = (dt / 1000) * effectiveRate;
+        const a = anglesRef.current;
+        a.coil = (a.coil + COIL_DEG_PER_SEC * sec) % 360;
+        a.leftReel = (a.leftReel + LEFT_REEL_DEG_PER_SEC * sec) % 360;
+        a.rightReel = (a.rightReel + RIGHT_REEL_DEG_PER_SEC * sec) % 360;
+        a.roller = (a.roller + ROLLER_DEG_PER_SEC * sec) % 360;
+        applyAngles();
+      } else if (lastLivePlayingRef.current === null) {
+        applyAngles();
+      }
+
+      // Sync stage classes & eyebrow text only on play/pause transitions
+      if (lastLivePlayingRef.current !== effectivePlaying) {
+        lastLivePlayingRef.current = effectivePlaying;
+        if (stageRef.current) {
+          stageRef.current.classList.toggle("is-spinning", effectivePlaying);
+          stageRef.current.classList.toggle("is-paused", !effectivePlaying);
+        }
+        if (statusLabelRef.current) {
+          statusLabelRef.current.textContent = effectivePlaying
+            ? "SIDE B · PLAYING"
+            : "SIDE B · PAUSED";
+        }
       }
 
       // Smooth GPU beat-reactive pulse on the cassette body
       const rawAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
       const targetBeat =
-        rawAudio.active && !p.reducedMotion ? rawAudio.beatPulse : 0;
+        rawAudio.active && effectivePlaying ? rawAudio.beatPulse : 0;
       const alpha = 1 - Math.exp(-dt / 80);
       beatRef.current =
         Math.abs(targetBeat - beatRef.current) < 0.002
@@ -263,25 +359,31 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       disposed = true;
       cancelAnimationFrame(raf);
     };
-  }, [doc, staticCard, positionMs, reducedMotion]);
+  }, [doc, staticCard, reducedMotion]);
 
   const sizeScale =
     mode === "card" ? 0.56 : (preferences.lyricSizePercent || 100) / 100;
-  const shouldSpin = !reducedMotion && !staticCard && (autoPlayDemo || isPlaying);
+  const initialSpin =
+    !reducedMotion &&
+    !staticCard &&
+    (autoPlayDemo || (clockAnchorRef?.current?.isPlaying ?? isPlaying));
 
   return (
     <div
+      ref={stageRef}
       aria-label={snap.lineText || "Constellation Cassette Player"}
       className={`lyric-stage cassette-player-stage mode-${mode} ${
         reducedMotion ? "is-reduced-motion" : ""
-      } ${shouldSpin ? "is-spinning" : "is-paused"}`}
+      } ${initialSpin ? "is-spinning" : "is-paused"}`}
     >
       {/* Left column: Minimalist editorial word-synced lyrics */}
       <div className="cassette-lyrics-col" aria-hidden="true">
         {mode !== "card" && (
           <div className="cassette-eyebrow">
             <span className="cassette-eyebrow-dot" />
-            <span>{shouldSpin ? "SIDE B · PLAYING" : "SIDE B · PAUSED"}</span>
+            <span ref={statusLabelRef}>
+              {initialSpin ? "SIDE B · PLAYING" : "SIDE B · PAUSED"}
+            </span>
           </div>
         )}
 
@@ -348,6 +450,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
           {/* Rotating dark magnetic tape coil */}
           <img
+            ref={coilRef}
             src={cassetteTapeCoil}
             alt=""
             draggable={false}
@@ -364,12 +467,14 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
           {/* Rotating spoked white reels (different angular velocities for realism) */}
           <img
+            ref={leftReelRef}
             src={cassetteReelLeft}
             alt=""
             draggable={false}
             className="cassette-layer cassette-reel cassette-reel-left"
           />
           <img
+            ref={rightReelRef}
             src={cassetteReelRight}
             alt=""
             draggable={false}
@@ -378,12 +483,14 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
           {/* Rotating corner guide rollers */}
           <img
+            ref={leftRollerRef}
             src={cassetteRollerLeft}
             alt=""
             draggable={false}
             className="cassette-layer cassette-roller cassette-roller-left"
           />
           <img
+            ref={rightRollerRef}
             src={cassetteRollerRight}
             alt=""
             draggable={false}

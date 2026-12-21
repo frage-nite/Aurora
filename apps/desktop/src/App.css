@@ -2700,8 +2700,6 @@ html[data-aurora-view="now-playing"] body {
   height: 74.093%;
   transform-origin: 50% 50%;
   will-change: transform;
-  animation: auroraCassetteSpin 14s linear infinite;
-  animation-play-state: paused;
 }
 
 .cassette-tape-ribbon {
@@ -2713,10 +2711,6 @@ html[data-aurora-view="now-playing"] body {
   inset: auto;
   transform-origin: 50% 50%;
   will-change: transform;
-  animation-name: auroraCassetteSpin;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-play-state: paused;
 }
 
 .cassette-reel-left {
@@ -2724,7 +2718,6 @@ html[data-aurora-view="now-playing"] body {
   top: 26.619%;
   width: 22.517%;
   height: 35.233%;
-  animation-duration: 4.2s;
 }
 
 .cassette-reel-right {
@@ -2732,7 +2725,6 @@ html[data-aurora-view="now-playing"] body {
   top: 26.554%;
   width: 22.517%;
   height: 35.233%;
-  animation-duration: 5.8s;
 }
 
 .cassette-roller {
@@ -2740,11 +2732,6 @@ html[data-aurora-view="now-playing"] body {
   inset: auto;
   transform-origin: 50% 50%;
   will-change: transform;
-  animation-name: auroraCassetteSpin;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-duration: 3.1s;
-  animation-play-state: paused;
 }
 
 .cassette-roller-left {
@@ -2759,12 +2746,6 @@ html[data-aurora-view="now-playing"] body {
   top: 79.663%;
   width: 10.596%;
   height: 16.58%;
-}
-
-.cassette-player-stage.is-spinning .cassette-tape-coil,
-.cassette-player-stage.is-spinning .cassette-reel,
-.cassette-player-stage.is-spinning .cassette-roller {
-  animation-play-state: running;
 }
 
 .cassette-shell {
