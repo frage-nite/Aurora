@@ -53,11 +53,11 @@ interface DiscreteCassetteLyricSnapshot {
 const SHARED_CASSETTE_ORIGIN_PERF =
   typeof performance !== "undefined" ? performance.now() : 0;
 
-// Angular velocities in degrees per second (at 1.0x playbackRate)
-const COIL_DEG_PER_SEC = 26;
-const LEFT_REEL_DEG_PER_SEC = 86;
-const RIGHT_REEL_DEG_PER_SEC = 62;
-const ROLLER_DEG_PER_SEC = 116;
+// Angular velocities in degrees per second (counter-clockwise at 1.0x playbackRate)
+const COIL_DEG_PER_SEC = -26;
+const LEFT_REEL_DEG_PER_SEC = -86;
+const RIGHT_REEL_DEG_PER_SEC = -62;
+const ROLLER_DEG_PER_SEC = -116;
 
 function extractCassetteSnapshot(
   doc: LyricsDocument,
