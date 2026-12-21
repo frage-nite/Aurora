@@ -134,8 +134,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   const rightReelRef = useRef<HTMLImageElement | null>(null);
   const leftRollerRef = useRef<HTMLImageElement | null>(null);
   const rightRollerRef = useRef<HTMLImageElement | null>(null);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
-  const statusLabelRef = useRef<HTMLSpanElement | null>(null);
 
   const beatRef = useRef(0);
   // Persistent rotation angles so pausing holds exact position with zero snap-back
@@ -204,9 +202,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       if (next.key !== snapKeyRef.current) {
         snapKeyRef.current = next.key;
         setSnap(next);
-      }
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${next.lineProgress.toFixed(3)})`;
       }
       return;
     }
@@ -301,17 +296,12 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         applyAngles();
       }
 
-      // Sync stage classes & eyebrow text only on play/pause transitions
+      // Sync stage classes only on play/pause transitions
       if (lastLivePlayingRef.current !== effectivePlaying) {
         lastLivePlayingRef.current = effectivePlaying;
         if (stageRef.current) {
           stageRef.current.classList.toggle("is-spinning", effectivePlaying);
           stageRef.current.classList.toggle("is-paused", !effectivePlaying);
-        }
-        if (statusLabelRef.current) {
-          statusLabelRef.current.textContent = effectivePlaying
-            ? "SIDE B · PLAYING"
-            : "SIDE B · PAUSED";
         }
       }
 
@@ -328,18 +318,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       if (cassetteWrapRef.current) {
         const scale = 1 + beatRef.current * 0.026;
         cassetteWrapRef.current.style.transform = `scale(${scale.toFixed(4)})`;
-      }
-
-      // Smooth hairline progress bar updated imperatively on GPU transform
-      const frame = computeActiveFrame(p.doc, renderPosMs);
-      if (progressBarRef.current && frame.line) {
-        const lStart = frame.line.startMs ?? 0;
-        const lEnd = Math.max(lStart + 100, frame.line.endMs ?? lStart + 1000);
-        const prog = Math.max(
-          0,
-          Math.min(1, (renderPosMs - lStart) / (lEnd - lStart))
-        );
-        progressBarRef.current.style.transform = `scaleX(${prog.toFixed(4)})`;
       }
 
       // Commit React ONLY on discrete word/line transitions
@@ -376,46 +354,27 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         reducedMotion ? "is-reduced-motion" : ""
       } ${initialSpin ? "is-spinning" : "is-paused"}`}
     >
-      {/* Left column: Minimalist editorial word-synced lyrics */}
+      {/* Left column: Minimalist glowing italic word-by-word lyrics */}
       <div className="cassette-lyrics-col" aria-hidden="true">
-        {mode !== "card" && (
-          <div className="cassette-eyebrow">
-            <span className="cassette-eyebrow-dot" />
-            <span ref={statusLabelRef}>
-              {initialSpin ? "SIDE B · PLAYING" : "SIDE B · PAUSED"}
-            </span>
-          </div>
-        )}
-
-        {mode !== "card" && snap.prevLineText && (
-          <div
-            className="cassette-lyric-line is-prev"
-            style={{ fontSize: `${Math.max(0.86, 1.0 * sizeScale)}rem` }}
-          >
-            {snap.prevLineText}
-          </div>
-        )}
-
         <div
           key={`cassette-active-${snap.lineIndex}`}
           className="cassette-lyric-line is-active"
           style={{
             fontSize:
               mode === "card"
-                ? "0.84rem"
-                : `${Math.min(2.3, Math.max(1.28, 1.72 * sizeScale))}rem`,
+                ? "0.86rem"
+                : `${Math.min(2.6, Math.max(1.45, 2.02 * sizeScale))}rem`,
           }}
         >
-          {snap.hidden || snap.words.length === 0 ? (
-            <span className="cassette-word is-upcoming">♪ ···</span>
-          ) : (
+          {snap.hidden || snap.words.length === 0 ? null : (
             snap.words.map((w, idx) => {
-              const cls =
-                idx < snap.activeWordIndex
-                  ? "cassette-word is-passed"
-                  : idx === snap.activeWordIndex
-                    ? "cassette-word is-current"
-                    : "cassette-word is-upcoming";
+              const isRevealed = idx <= snap.activeWordIndex;
+              const isLatest = idx === snap.activeWordIndex;
+              const cls = isRevealed
+                ? isLatest
+                  ? "cassette-word is-current"
+                  : "cassette-word is-passed"
+                : "cassette-word is-hidden";
               return (
                 <span key={`${snap.lineIndex}-w-${idx}`} className={cls}>
                   {w.text}
@@ -424,23 +383,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
             })
           )}
         </div>
-
-        <div className="cassette-progress-track">
-          <div
-            ref={progressBarRef}
-            className="cassette-progress-fill"
-            style={{ transform: `scaleX(${snap.lineProgress.toFixed(3)})` }}
-          />
-        </div>
-
-        {mode !== "card" && snap.nextLineText && (
-          <div
-            className="cassette-lyric-line is-next"
-            style={{ fontSize: `${Math.max(0.84, 0.96 * sizeScale)}rem` }}
-          >
-            {snap.nextLineText}
-          </div>
-        )}
       </div>
 
       {/* Right column: Layered animated transparent Sony FX 60 cassette player */}

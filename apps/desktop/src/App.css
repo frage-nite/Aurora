@@ -2481,26 +2481,21 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
-@keyframes auroraCassettePulseDot {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.15);
-  }
-}
-
-@keyframes auroraCassetteLineIn {
-  from {
+@keyframes auroraCassetteWordBloom {
+  0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(-4px, 0, 0) scale(0.985);
+    filter: blur(2.5px);
   }
-  to {
+  55% {
+    opacity: 0.95;
+    transform: translate3d(0.6px, 0, 0) scale(1);
+    filter: blur(0.4px);
+  }
+  100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
   }
 }
 
@@ -2513,134 +2508,79 @@ html[data-aurora-view="now-playing"] body {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(18px, 3.6vw, 52px);
-  padding: 0 clamp(14px, 3vw, 46px);
+  gap: clamp(24px, 4.5vw, 68px);
+  padding: 0 clamp(18px, 4vw, 56px);
   pointer-events: none;
   box-sizing: border-box;
 }
 
 .cassette-player-stage.mode-card {
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 12px;
 }
 
 .cassette-lyrics-col {
   flex: 1 1 0;
-  max-width: 500px;
+  max-width: 440px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   text-align: left;
-  gap: 10px;
-}
-
-.cassette-player-stage.mode-card .cassette-lyrics-col {
-  gap: 5px;
-}
-
-.cassette-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: rgba(208, 224, 248, 0.74);
-  margin-bottom: 2px;
-}
-
-.cassette-eyebrow-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #9ec5ff;
-  box-shadow: 0 0 8px rgba(158, 197, 255, 0.85);
-}
-
-.cassette-player-stage.is-spinning .cassette-eyebrow-dot {
-  animation: auroraCassettePulseDot 1.8s ease-in-out infinite;
-}
-
-.cassette-lyric-line {
-  width: 100%;
-  line-height: 1.24;
-  letter-spacing: -0.02em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cassette-lyric-line.is-prev {
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.34);
-  white-space: nowrap;
-}
-
-.cassette-lyric-line.is-next {
-  font-weight: 400;
-  color: rgba(255, 255, 255, 0.28);
-  white-space: nowrap;
 }
 
 .cassette-lyric-line.is-active {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.28em;
-  font-weight: 700;
-  color: #ffffff;
-  animation: auroraCassetteLineIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  gap: 0.14em 0.28em;
+  width: 100%;
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.26;
+  letter-spacing: -0.015em;
+  color: #f8fbff;
+  text-align: left;
 }
 
 .cassette-player-stage.mode-card .cassette-lyric-line.is-active {
-  line-height: 1.18;
-  animation: none;
+  line-height: 1.2;
+  gap: 0.08em 0.24em;
 }
 
 .cassette-word {
   display: inline-block;
-  transition:
-    color 180ms ease,
-    opacity 180ms ease,
-    text-shadow 220ms ease;
+  color: #f8fbff;
+  text-shadow:
+    0 0 8px rgba(255, 255, 255, 0.72),
+    0 0 22px rgba(212, 228, 255, 0.42),
+    0 0 42px rgba(164, 198, 255, 0.2);
+  will-change: transform, opacity;
+}
+
+.cassette-player-stage.mode-card .cassette-word {
+  text-shadow:
+    0 0 6px rgba(255, 255, 255, 0.65),
+    0 0 14px rgba(210, 226, 255, 0.34);
 }
 
 .cassette-word.is-passed {
-  color: rgba(255, 255, 255, 0.92);
+  opacity: 1;
 }
 
 .cassette-word.is-current {
-  color: #ffffff;
-  text-shadow:
-    0 0 18px rgba(176, 210, 255, 0.68),
-    0 2px 10px rgba(0, 0, 0, 0.48);
+  opacity: 1;
+  animation: auroraCassetteWordBloom 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.cassette-word.is-upcoming {
-  color: rgba(255, 255, 255, 0.4);
+.cassette-player-stage.mode-card .cassette-word.is-current,
+.cassette-player-stage.is-reduced-motion .cassette-word.is-current {
+  animation: none;
 }
 
-.cassette-progress-track {
-  width: min(100%, 240px);
-  height: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.cassette-player-stage.mode-card .cassette-progress-track {
-  width: 68%;
-  height: 1.5px;
-}
-
-.cassette-progress-fill {
-  width: 100%;
-  height: 100%;
-  transform-origin: left center;
-  background: linear-gradient(90deg, #9ec5ff 0%, #f1f6ff 100%);
-  box-shadow: 0 0 10px rgba(158, 197, 255, 0.72);
-  will-change: transform;
+.cassette-word.is-hidden {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .cassette-player-col {
