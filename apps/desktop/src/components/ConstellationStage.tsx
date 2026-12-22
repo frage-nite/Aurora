@@ -22,6 +22,8 @@ import {
   resolveAnchoredTargetMs,
 } from "../utils/wordSync";
 import { ConstellationStageMode } from "../utils/constellationLayout";
+import { resolveFontFamily } from "../data/stylesCatalog";
+import { FisheyeLyricsCanvas } from "./FisheyeLyricsCanvas";
 
 interface ConstellationStageProps {
   doc: LyricsDocument;
@@ -341,6 +343,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
   const sizeScale =
     mode === "card" ? 0.56 : (preferences.lyricSizePercent || 100) / 100;
+  const fontFamily = resolveFontFamily(preferences.lyricFont);
   const initialSpin =
     !reducedMotion &&
     !staticCard &&
@@ -354,35 +357,18 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         reducedMotion ? "is-reduced-motion" : ""
       } ${initialSpin ? "is-spinning" : "is-paused"}`}
     >
-      {/* Left column: Minimalist glowing italic word-by-word lyrics */}
+      {/* Left column: Spherical fisheye purple-and-white CRT typography */}
       <div className="cassette-lyrics-col" aria-hidden="true">
-        <div
-          key={`cassette-active-${snap.lineIndex}`}
-          className="cassette-lyric-line is-active"
-          style={{
-            fontSize:
-              mode === "card"
-                ? "0.86rem"
-                : `${Math.min(2.6, Math.max(1.45, 2.02 * sizeScale))}rem`,
-          }}
-        >
-          {snap.hidden || snap.words.length === 0 ? null : (
-            snap.words.map((w, idx) => {
-              const isRevealed = idx <= snap.activeWordIndex;
-              const isLatest = idx === snap.activeWordIndex;
-              const cls = isRevealed
-                ? isLatest
-                  ? "cassette-word is-current"
-                  : "cassette-word is-passed"
-                : "cassette-word is-hidden";
-              return (
-                <span key={`${snap.lineIndex}-w-${idx}`} className={cls}>
-                  {w.text}
-                </span>
-              );
-            })
-          )}
-        </div>
+        <FisheyeLyricsCanvas
+          words={snap.words}
+          activeWordIndex={snap.activeWordIndex}
+          lineIndex={snap.lineIndex}
+          hidden={snap.hidden}
+          mode={mode}
+          fontFamily={fontFamily}
+          sizeScale={sizeScale}
+          reducedMotion={reducedMotion}
+        />
       </div>
 
       {/* Right column: Layered animated transparent Sony FX 60 cassette player */}

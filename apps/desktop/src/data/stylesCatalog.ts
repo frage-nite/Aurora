@@ -152,14 +152,14 @@ export const STYLES_CATALOG: StyleDefinition[] = [
     category: "Motion scenes",
     name: "Constellation",
     description:
-      "Editorial left-side synced lyrics paired with a transparent animated Sony FX 60 cassette player on the right.",
+      "Spherical purple-and-white CRT fisheye lyrics on the left paired with a transparent animated Sony FX 60 cassette player on the right.",
     heroGradient:
-      "radial-gradient(circle at 74% 50%, rgba(158, 197, 255, 0.22) 0%, rgba(84, 108, 168, 0.30) 30%, transparent 58%), radial-gradient(circle at 28% 44%, rgba(28, 36, 78, 0.92) 0%, #0d1228 64%, #050712 100%)",
+      "radial-gradient(circle at 28% 46%, rgba(138, 92, 246, 0.24) 0%, rgba(44, 34, 96, 0.56) 36%, transparent 62%), radial-gradient(circle at 74% 50%, rgba(158, 197, 255, 0.20) 0%, rgba(60, 80, 140, 0.26) 32%, transparent 58%), radial-gradient(circle at 50% 50%, #101228 0%, #090b18 66%, #04050c 100%)",
     cardGradient:
-      "radial-gradient(circle at 78% 52%, rgba(158, 197, 255, 0.30) 0%, rgba(92, 118, 178, 0.34) 32%, transparent 58%), linear-gradient(135deg, #0e142c 0%, #1c284a 58%, #101424 100%)",
-    accentHex: "#9ec5ff",
+      "radial-gradient(circle at 28% 50%, rgba(138, 92, 246, 0.30) 0%, transparent 52%), radial-gradient(circle at 78% 52%, rgba(158, 197, 255, 0.26) 0%, transparent 54%), linear-gradient(135deg, #0d0f24 0%, #1a1b3d 58%, #0c0e1c 100%)",
+    accentHex: "#b896ff",
     demoLines: [
-      "Call me up when the stars come out",
+      "if this world were mine",
       "We could drive till the road runs dry",
       "Hold the sky till the morning shines",
     ],

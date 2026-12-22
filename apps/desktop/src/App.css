@@ -2521,66 +2521,24 @@ html[data-aurora-view="now-playing"] body {
 
 .cassette-lyrics-col {
   flex: 1 1 0;
-  max-width: 440px;
+  max-width: 480px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  text-align: left;
 }
 
-.cassette-lyric-line.is-active {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.14em 0.28em;
-  width: 100%;
-  font-style: italic;
-  font-weight: 500;
-  line-height: 1.26;
-  letter-spacing: -0.015em;
-  color: #f8fbff;
-  text-align: left;
+.cassette-fisheye-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 0 18px rgba(154, 114, 255, 0.28));
 }
 
-.cassette-player-stage.mode-card .cassette-lyric-line.is-active {
-  line-height: 1.2;
-  gap: 0.08em 0.24em;
-}
-
-.cassette-word {
-  display: inline-block;
-  color: #f8fbff;
-  text-shadow:
-    0 0 8px rgba(255, 255, 255, 0.72),
-    0 0 22px rgba(212, 228, 255, 0.42),
-    0 0 42px rgba(164, 198, 255, 0.2);
-  will-change: transform, opacity;
-}
-
-.cassette-player-stage.mode-card .cassette-word {
-  text-shadow:
-    0 0 6px rgba(255, 255, 255, 0.65),
-    0 0 14px rgba(210, 226, 255, 0.34);
-}
-
-.cassette-word.is-passed {
-  opacity: 1;
-}
-
-.cassette-word.is-current {
-  opacity: 1;
-  animation: auroraCassetteWordBloom 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.cassette-player-stage.mode-card .cassette-word.is-current,
-.cassette-player-stage.is-reduced-motion .cassette-word.is-current {
-  animation: none;
-}
-
-.cassette-word.is-hidden {
-  visibility: hidden;
-  opacity: 0;
+.cassette-player-stage.mode-card .cassette-fisheye-canvas {
+  filter: drop-shadow(0 0 8px rgba(154, 114, 255, 0.24));
 }
 
 .cassette-player-col {
