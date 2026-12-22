@@ -29,7 +29,7 @@ describe("Whoopy complete 6-mode aligned 3D typography engine", () => {
   it("keeps slot 2 (id: fisheye) named Whoopy with plum-coral gradient and 6 complete demo archetypes", () => {
     const slot2 = STYLES_CATALOG[1];
     expect(slot2.id).toBe("fisheye");
-    expect(slot2.name).toBe("Whoopy");
+    expect(slot2.name).toBe("PopLens");
     expect(slot2.heroGradient).toContain("#2b0f37");
     expect(slot2.cardGradient).toContain("#4b154e");
     expect(slot2.heroGradient).not.toContain("#000000");

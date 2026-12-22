@@ -26,7 +26,7 @@ describe("Glyph (optical fisheye 3-word lens drum matching Verci Fisheye)", () =
   it("configures slot 3 (id: visual) as Glyph with Verci Fisheye gradient and demo lines", () => {
     const slot3 = STYLES_CATALOG[2];
     expect(slot3.id).toBe("visual");
-    expect(slot3.name).toBe("Glyph");
+    expect(slot3.name).toBe("Optica");
     expect(slot3.heroGradient).toContain("#340b38");
     expect(slot3.cardGradient).toContain("#4b1248");
     expect(slot3.description.toLowerCase()).toContain("lens");

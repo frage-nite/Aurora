@@ -14,7 +14,7 @@ describe("constellationLayout (Verci rolling star-by-star polygon)", () => {
   it("preserves slot 9 (id: constellation) metadata and builds continuous multi-line non-crossing sky chapters", () => {
     const slot9 = STYLES_CATALOG[8];
     expect(slot9.id).toBe("constellation");
-    expect(slot9.name).toBe("Constellation");
+    expect(slot9.name).toBe("Side B");
     expect(slot9.demoLines).toHaveLength(3);
 
     const doc = buildDemoDocument("constellation");

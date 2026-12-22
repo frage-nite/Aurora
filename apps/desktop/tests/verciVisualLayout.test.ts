@@ -25,7 +25,7 @@ describe("verciVisualLayout (Fisheye Visual replication of Verci Visual)", () =>
   it("configures fisheye_visual with Verci Visual emerald-gold palette and demo lines", () => {
     const def = STYLES_CATALOG.find((s) => s.id === "fisheye_visual");
     expect(def).toBeDefined();
-    expect(def!.name).toBe("Fisheye Visual");
+    expect(def!.name).toBe("Emblem");
     expect(def!.description).toBe(
       "A centered stack, with an icon for every word that has one."
     );

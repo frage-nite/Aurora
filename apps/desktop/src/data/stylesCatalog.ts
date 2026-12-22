@@ -15,7 +15,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "ship",
     category: "Kinetic type",
-    name: "Drift",
+    name: "Parallax",
     description: "Words land one by one on a wall that drifts in 3D.",
     heroGradient:
       "radial-gradient(circle at 82% 58%, rgba(206, 118, 54, 0.58) 0%, transparent 46%), radial-gradient(circle at 38% 36%, rgba(26, 94, 134, 0.85) 0%, #091c2b 62%, #050a11 100%)",
@@ -31,7 +31,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "fisheye",
     category: "Kinetic type",
-    name: "Whoopy",
+    name: "PopLens",
     description:
       "A tight stack of three words, bulging through a lens with live icons.",
     heroGradient:
@@ -51,7 +51,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "visual",
     category: "Kinetic type",
-    name: "Glyph",
+    name: "Optica",
     description:
       "A tight stack of three words, bulging smoothly through a lens without icons.",
     heroGradient:
@@ -68,7 +68,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "fisheye_visual",
     category: "Kinetic type",
-    name: "Fisheye Visual",
+    name: "Emblem",
     description: "A centered stack, with an icon for every word that has one.",
     heroGradient:
       "radial-gradient(circle at 86% 50%, rgba(224, 198, 92, 0.56) 0%, transparent 45%), radial-gradient(circle at 30% 42%, rgba(16, 118, 94, 0.92) 0%, #053e38 62%, #021210 100%)",
@@ -84,7 +84,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "codestyle",
     category: "Motion scenes",
-    name: "Codestyle",
+    name: "Syntax",
     description: "The lyric typed out as code, under a blinking red cursor.",
     heroGradient:
       "radial-gradient(circle at 86% 62%, rgba(188, 72, 46, 0.58) 0%, transparent 46%), radial-gradient(circle at 32% 40%, rgba(30, 52, 82, 0.9) 0%, #101928 62%, #06090e 100%)",
@@ -100,7 +100,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "codestyle_visual",
     category: "Motion scenes",
-    name: "Codestyle Visual",
+    name: "Cipher",
     description: "Typed code fragments paired with luminous inline symbols.",
     heroGradient:
       "radial-gradient(circle at 84% 58%, rgba(74, 126, 212, 0.52) 0%, transparent 46%), radial-gradient(circle at 36% 42%, rgba(124, 52, 122, 0.88) 0%, #2a1632 62%, #0e0814 100%)",
@@ -116,7 +116,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "branches",
     category: "Motion scenes",
-    name: "Floral",
+    name: "Botanica",
     description:
       "Starting & key words bloom with woven stems and roses around clean stacked lyrics.",
     heroGradient:
@@ -133,9 +133,9 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "web",
     category: "Motion scenes",
-    name: "Bloom",
+    name: "Petalwire",
     description:
-      "Watercolor lavender roses and sage foliage frame the bottom-left and top-right screen borders around codestyle visual lyrics.",
+      "Animated ASCII lavender roses and sage foliage frame the screen borders around dual-tone lyrics with cursor dissolve.",
     heroGradient:
       "radial-gradient(circle at 88% 12%, rgba(168, 85, 247, 0.28) 0%, rgba(159, 184, 160, 0.14) 28%, transparent 50%), radial-gradient(circle at 12% 88%, rgba(196, 181, 253, 0.26) 0%, rgba(134, 167, 137, 0.14) 26%, transparent 48%), radial-gradient(circle at 50% 46%, #1f172b 0%, #110d1b 64%, #07060c 100%)",
     cardGradient:
@@ -150,7 +150,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "constellation",
     category: "Motion scenes",
-    name: "Constellation",
+    name: "Side B",
     description:
       "Spherical purple-and-white CRT fisheye lyrics on the left paired with a transparent animated Sony FX 60 cassette player on the right.",
     heroGradient:
@@ -167,7 +167,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
   {
     id: "native_design",
     category: "Phone screens",
-    name: "Native Design",
+    name: "Thread",
     description: "The song as a message thread, a bubble for every line.",
     heroGradient:
       "radial-gradient(circle at 80% 58%, rgba(44, 114, 188, 0.54) 0%, transparent 48%), radial-gradient(circle at 35% 38%, rgba(28, 60, 104, 0.9) 0%, #0d1d34 64%, #050a12 100%)",

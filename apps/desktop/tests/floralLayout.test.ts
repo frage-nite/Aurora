@@ -85,17 +85,16 @@ describe("Type Garden floral engine & kinetic collage planner", () => {
     expect(step5?.bottomMicro.map((w) => w.text)).toEqual(["wind"]);
   });
 
-  it("exposes Floral as the display name in the catalog while preserving internal id", () => {
+  it("exposes Botanica as the display name in the catalog while preserving internal id", () => {
     const entry = STYLES_CATALOG.find((s) => s.id === "branches");
-    expect(entry?.name).toBe("Floral");
+    expect(entry?.name).toBe("Botanica");
   });
 
-  it("replaces Web preset with Bloom 2-corner border floral + codestyle visual lyrics", () => {
+  it("replaces Web preset with Petalwire ASCII corner floral + dual-tone lyrics", () => {
     const entry = STYLES_CATALOG.find((s) => s.id === "web");
-    expect(entry?.name).toBe("Bloom");
-    expect(entry?.description.toLowerCase()).toContain("bottom-left");
-    expect(entry?.description.toLowerCase()).toContain("top-right");
-    expect(entry?.description.toLowerCase()).toContain("codestyle visual");
+    expect(entry?.name).toBe("Petalwire");
+    expect(entry?.description.toLowerCase()).toContain("screen borders");
+    expect(entry?.description.toLowerCase()).toContain("ascii");
     expect(entry?.demoLines.length).toBeGreaterThanOrEqual(3);
   });
 });
