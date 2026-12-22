@@ -367,6 +367,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           mode={mode}
           fontFamily={fontFamily}
           sizeScale={sizeScale}
+          staticMode={staticCard}
           reducedMotion={reducedMotion}
         />
       </div>

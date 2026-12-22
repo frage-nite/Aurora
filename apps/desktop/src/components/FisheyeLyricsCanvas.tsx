@@ -9,7 +9,7 @@ interface FisheyeLyricsCanvasProps {
   mode: "hero" | "overlay" | "card";
   fontFamily: string;
   sizeScale: number;
-  beatPulse?: number;
+  staticMode?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -38,7 +38,7 @@ void main() {
   float r2 = dot(pa, pa);
 
   // Inverse barrel mapping: center bulges forward, top/bottom edges bow inward
-  float zoom = 1.0 + (1.0 - u_pop) * 0.08;
+  float zoom = max(0.75, u_pop);
   vec2 src = (p * (1.0 + u_barrel * r2)) / zoom;
   // Extra vertical spherical pinch near left/right edges so top & bottom rows arc naturally
   src.y *= (1.0 + 0.16 * p.x * p.x);
@@ -209,42 +209,55 @@ function initGl(canvas: HTMLCanvasElement): GlFisheyeState | null {
   };
 }
 
+interface WordSprite {
+  globalIdx: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  fontPx: number;
+  sprite: HTMLCanvasElement;
+}
+
 /**
- * Draws the 3-row stacked purple-and-white geometric typography onto an offscreen
- * Canvas2D texture (called ONLY on discrete word/line transitions).
+ * Analytical underdamped spring displacement from 1.0 (starts at 1.0, overshoots < 0, settles at 0.0).
+ * 100% framerate-independent across 60Hz, 120Hz, 144Hz, and 240Hz displays.
  */
-function paintFisheyeSourceTexture(
-  srcCanvas: HTMLCanvasElement,
+function springDisplacement(tSec: number, zeta: number, omega: number): number {
+  if (tSec <= 0) return 1;
+  if (tSec > 0.75) return 0;
+  const wd = omega * Math.sqrt(Math.max(0.01, 1 - zeta * zeta));
+  const decay = Math.exp(-zeta * omega * tSec);
+  return decay * (Math.cos(wd * tSec) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * tSec));
+}
+
+/**
+ * Pre-renders each word of the current line into its own crisp offscreen sprite
+ * (called ONLY once when the line or canvas dimensions change).
+ */
+function buildLineWordSprites(
   words: TimedWord[],
-  activeWordIndex: number,
-  hidden: boolean,
   fontFamily: string,
   widthPx: number,
   heightPx: number
-) {
-  if (srcCanvas.width !== widthPx || srcCanvas.height !== heightPx) {
-    srcCanvas.width = widthPx;
-    srcCanvas.height = heightPx;
-  }
-  const ctx = srcCanvas.getContext("2d");
-  if (!ctx) return;
-
-  ctx.clearRect(0, 0, widthPx, heightPx);
-  if (hidden || words.length === 0) return;
+): WordSprite[] {
+  if (words.length === 0) return [];
+  const measureCanvas = document.createElement("canvas");
+  const mctx = measureCanvas.getContext("2d");
+  if (!mctx) return [];
 
   const rows = splitWordsIntoFisheyeRows(words);
-  const padX = widthPx * 0.1;
+  const padX = widthPx * 0.11;
   const maxTextW = widthPx - padX * 2;
   const cx = widthPx * 0.5;
 
-  // Base sizes per row role: middle row largest & boldest, bottom compact
   const rowSpecs = rows.map((row) => {
     const rawText = row.words.map((w) => w.text).join(" ");
     const baseRatio =
       row.role === "mid" ? 0.235 : row.role === "top" ? 0.195 : 0.145;
     let fontPx = Math.round(heightPx * baseRatio);
-    ctx.font = `900 ${fontPx}px ${fontFamily}`;
-    const measured = ctx.measureText(rawText).width;
+    mctx.font = `900 ${fontPx}px ${fontFamily}`;
+    const measured = mctx.measureText(rawText).width;
     if (measured > maxTextW && measured > 0) {
       fontPx = Math.max(14, Math.floor(fontPx * (maxTextW / measured)));
     }
@@ -257,17 +270,15 @@ function paintFisheyeSourceTexture(
 
   const totalH = rowSpecs.reduce((acc, r) => acc + r.lineH, 0);
   let curY = (heightPx - totalH) * 0.5;
-
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
+  const sprites: WordSprite[] = [];
 
   for (const row of rowSpecs) {
     const yMid = curY + row.lineH * 0.5;
     curY += row.lineH;
 
-    ctx.font = `900 ${row.fontPx}px ${fontFamily}`;
-    const spaceW = ctx.measureText(" ").width * 0.85;
-    const wordWidths = row.words.map((w) => ctx.measureText(w.text).width);
+    mctx.font = `900 ${row.fontPx}px ${fontFamily}`;
+    const spaceW = mctx.measureText(" ").width * 0.85;
+    const wordWidths = row.words.map((w) => mctx.measureText(w.text).width);
     const totalRowW =
       wordWidths.reduce((a, b) => a + b, 0) +
       Math.max(0, row.words.length - 1) * spaceW;
@@ -276,36 +287,55 @@ function paintFisheyeSourceTexture(
     const isMid = row.role === "mid";
     const baseFill = isMid ? "#b896ff" : "#ffffff";
     const glowColor = isMid
-      ? "rgba(138, 92, 255, 0.92)"
-      : "rgba(176, 138, 255, 0.86)";
+      ? "rgba(138, 92, 255, 0.94)"
+      : "rgba(176, 138, 255, 0.88)";
+    const blur = Math.max(8, Math.round(row.fontPx * 0.26));
+    const pad = Math.ceil(blur * 1.45) + 6;
 
     for (let i = 0; i < row.words.length; i++) {
       const w = row.words[i];
-      const isLit = w.globalIdx <= activeWordIndex;
-      const isCurrent = w.globalIdx === activeWordIndex;
+      const textW = Math.max(4, Math.ceil(wordWidths[i]));
+      const textH = Math.max(8, Math.ceil(row.fontPx * 1.2));
+      const sw = textW + pad * 2;
+      const sh = textH + pad * 2;
 
-      ctx.save();
-      ctx.globalAlpha = isLit ? 1 : 0.24;
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = isCurrent
-        ? Math.max(10, row.fontPx * 0.34)
-        : isLit
-          ? Math.max(7, row.fontPx * 0.22)
-          : Math.max(3, row.fontPx * 0.1);
-      ctx.fillStyle = baseFill;
-      ctx.fillText(w.text, x, yMid);
+      const sp = document.createElement("canvas");
+      sp.width = sw;
+      sp.height = sh;
+      const sctx = sp.getContext("2d");
+      if (sctx) {
+        sctx.font = `900 ${row.fontPx}px ${fontFamily}`;
+        sctx.textBaseline = "middle";
+        sctx.textAlign = "center";
 
-      // Subtle second crisp pass on active/lit words for bright neon core
-      if (isLit) {
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = isCurrent && isMid ? "#cbb2ff" : baseFill;
-        ctx.fillText(w.text, x, yMid);
+        // Outer neon glow pass
+        sctx.save();
+        sctx.shadowColor = glowColor;
+        sctx.shadowBlur = blur;
+        sctx.fillStyle = baseFill;
+        sctx.fillText(w.text, sw * 0.5, sh * 0.5);
+        sctx.restore();
+
+        // Crisp core pass
+        sctx.fillStyle = isMid ? "#c6abff" : "#ffffff";
+        sctx.fillText(w.text, sw * 0.5, sh * 0.5);
       }
-      ctx.restore();
+
+      sprites.push({
+        globalIdx: w.globalIdx,
+        cx: x + wordWidths[i] * 0.5,
+        cy: yMid,
+        w: sw,
+        h: sh,
+        fontPx: row.fontPx,
+        sprite: sp,
+      });
 
       x += wordWidths[i] + spaceW;
     }
   }
+
+  return sprites;
 }
 
 export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
@@ -316,25 +346,34 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
   mode,
   fontFamily,
   sizeScale,
+  staticMode = false,
   reducedMotion = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const srcCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const glRef = useRef<GlFisheyeState | null>(null);
-  const popStartRef = useRef<number>(0);
 
-  // Dimensions tuned cleanly for hero, overlay, and card
+  const spritesRef = useRef<WordSprite[]>([]);
+  const wordTriggerPerfRef = useRef<Map<number, number>>(new Map());
+  const lineTriggerPerfRef = useRef<number>(0);
+  const lastLineKeyRef = useRef<string>("");
+  const lastWordPulsePerfRef = useRef<number>(0);
+  const lastActiveIdxRef = useRef<number>(-1);
+
   const cssW =
     mode === "card" ? 156 : Math.round(Math.min(500, 410 * Math.max(0.78, sizeScale)));
   const cssH =
     mode === "card" ? 104 : Math.round(Math.min(330, 265 * Math.max(0.78, sizeScale)));
 
+  const dpr = mode === "card" ? 1.5 : Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+  const pxW = Math.max(120, Math.round(cssW * dpr));
+  const pxH = Math.max(80, Math.round(cssH * dpr));
+
+  const lineKey = `${lineIndex}::${words.map((w) => w.text).join("|")}::${fontFamily}::${pxW}x${pxH}`;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = mode === "card" ? 1.5 : Math.min(2, window.devicePixelRatio || 1);
-    const pxW = Math.max(120, Math.round(cssW * dpr));
-    const pxH = Math.max(80, Math.round(cssH * dpr));
     if (canvas.width !== pxW || canvas.height !== pxH) {
       canvas.width = pxW;
       canvas.height = pxH;
@@ -343,46 +382,128 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
     if (!srcCanvasRef.current) {
       srcCanvasRef.current = document.createElement("canvas");
     }
-    paintFisheyeSourceTexture(
-      srcCanvasRef.current,
-      words,
-      activeWordIndex,
-      hidden,
-      fontFamily,
-      pxW,
-      pxH
-    );
+    if (srcCanvasRef.current.width !== pxW || srcCanvasRef.current.height !== pxH) {
+      srcCanvasRef.current.width = pxW;
+      srcCanvasRef.current.height = pxH;
+    }
 
     if (!glRef.current) {
       glRef.current = initGl(canvas);
     }
 
-    const state = glRef.current;
-    if (!state) {
-      // Clean Canvas2D fallback if WebGL context is unavailable
-      const ctx2 = canvas.getContext("2d");
-      if (ctx2 && srcCanvasRef.current) {
-        ctx2.clearRect(0, 0, pxW, pxH);
-        ctx2.drawImage(srcCanvasRef.current, 0, 0);
-      }
-      return;
+    const now = performance.now();
+
+    // Rebuild word sprites only when the line text/font/size changes
+    if (lastLineKeyRef.current !== lineKey) {
+      lastLineKeyRef.current = lineKey;
+      spritesRef.current = buildLineWordSprites(words, fontFamily, pxW, pxH);
+      wordTriggerPerfRef.current.clear();
+      lineTriggerPerfRef.current = now;
+      lastActiveIdxRef.current = -1;
     }
 
-    const { gl } = state;
-    gl.viewport(0, 0, pxW, pxH);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
-    gl.bindTexture(gl.TEXTURE_2D, state.tex);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      srcCanvasRef.current
-    );
+    // Trigger spring reveal for every newly active word up to activeWordIndex
+    if (!hidden) {
+      for (let i = 0; i <= activeWordIndex; i++) {
+        if (!wordTriggerPerfRef.current.has(i)) {
+          // Slight stagger if multiple words appear together on initial seek
+          const stagger = Math.max(0, i - Math.max(0, lastActiveIdxRef.current + 1)) * 45;
+          wordTriggerPerfRef.current.set(i, now + stagger);
+        }
+      }
+      if (activeWordIndex !== lastActiveIdxRef.current && activeWordIndex >= 0) {
+        lastWordPulsePerfRef.current = now;
+        lastActiveIdxRef.current = activeWordIndex;
+      }
+    }
 
-    const drawFrame = (popVal: number) => {
+    const instantStatic = staticMode || reducedMotion;
+
+    const renderFrame = (frameNow: number): boolean => {
+      const src = srcCanvasRef.current;
+      if (!src) return false;
+      const ctx = src.getContext("2d");
+      if (!ctx) return false;
+
+      ctx.clearRect(0, 0, pxW, pxH);
+
+      let needsMoreFrames = false;
+      let linePopZoom = 1.0;
+
+      if (!hidden && spritesRef.current.length > 0) {
+        if (!instantStatic) {
+          const lineElapsedSec = (frameNow - lineTriggerPerfRef.current) / 1000;
+          const lineDisp = springDisplacement(lineElapsedSec, 0.66, 17.5);
+          if (Math.abs(lineDisp) > 0.002) needsMoreFrames = true;
+
+          const pulseElapsedSec = (frameNow - lastWordPulsePerfRef.current) / 1000;
+          const wordPulse =
+            pulseElapsedSec < 0.45
+              ? Math.exp(-pulseElapsedSec * 12) * Math.sin(pulseElapsedSec * 24) * 0.022
+              : 0;
+          if (pulseElapsedSec < 0.45) needsMoreFrames = true;
+
+          linePopZoom = 1.0 - lineDisp * 0.065 + wordPulse;
+        }
+
+        for (const sp of spritesRef.current) {
+          const isStaticAll = staticMode;
+          const trigPerf = wordTriggerPerfRef.current.get(sp.globalIdx);
+
+          if (!isStaticAll && trigPerf === undefined) {
+            // Upcoming word: not yet appeared!
+            continue;
+          }
+
+          let alpha = 1;
+          let scale = 1;
+          let dy = 0;
+
+          if (!instantStatic && trigPerf !== undefined) {
+            const tSec = (frameNow - trigPerf) / 1000;
+            if (tSec < 0) {
+              needsMoreFrames = true;
+              continue;
+            }
+            const disp = springDisplacement(tSec, 0.54, 21.0);
+            if (tSec < 0.72 || Math.abs(disp) > 0.002) {
+              needsMoreFrames = true;
+            }
+            alpha = Math.min(1, tSec / 0.095);
+            // Elastic pop: 0.60 -> ~1.09 -> 0.98 -> 1.0
+            scale = 1.0 - 0.4 * disp;
+            // Subtle vertical bounce: +12% font height -> slight overshoot -> 0
+            dy = sp.fontPx * 0.16 * disp;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(sp.cx, sp.cy + dy);
+          if (Math.abs(scale - 1) > 0.0005) {
+            ctx.scale(scale, scale);
+          }
+          ctx.drawImage(sp.sprite, -sp.w * 0.5, -sp.h * 0.5);
+          ctx.restore();
+        }
+      }
+
+      const state = glRef.current;
+      if (!state) {
+        const ctx2 = canvas.getContext("2d");
+        if (ctx2) {
+          ctx2.clearRect(0, 0, pxW, pxH);
+          ctx2.drawImage(src, 0, 0);
+        }
+        return needsMoreFrames;
+      }
+
+      const { gl } = state;
+      gl.viewport(0, 0, pxW, pxH);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+      gl.bindTexture(gl.TEXTURE_2D, state.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(state.prog);
@@ -394,35 +515,33 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
       gl.uniform1i(state.texLoc, 0);
       gl.uniform1f(state.aspectLoc, pxW / Math.max(1, pxH));
       gl.uniform1f(state.barrelLoc, 0.34);
-      gl.uniform1f(state.popLoc, popVal);
+      gl.uniform1f(state.popLoc, linePopZoom);
       gl.uniform1f(state.scanLoc, mode === "card" ? 42.0 : 96.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      return needsMoreFrames;
     };
 
-    if (reducedMotion || mode === "card") {
-      drawFrame(1.0);
+    if (instantStatic) {
+      renderFrame(now);
       return;
     }
 
-    popStartRef.current = performance.now();
     let raf = 0;
     let alive = true;
-    const animatePop = (now: number) => {
+    const loop = (t: number) => {
       if (!alive) return;
-      const t = Math.min(1, (now - popStartRef.current) / 210);
-      // Crisp ease-out settle (0.93 -> 1.0)
-      const eased = 1 - Math.pow(1 - t, 3);
-      drawFrame(0.93 + 0.07 * eased);
-      if (t < 1) {
-        raf = requestAnimationFrame(animatePop);
+      const keepGoing = renderFrame(t);
+      if (keepGoing) {
+        raf = requestAnimationFrame(loop);
       }
     };
-    raf = requestAnimationFrame(animatePop);
+    raf = requestAnimationFrame(loop);
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [words, activeWordIndex, lineIndex, hidden, mode, fontFamily, cssW, cssH, reducedMotion]);
+  }, [lineKey, words, activeWordIndex, hidden, mode, fontFamily, pxW, pxH, staticMode, reducedMotion]);
 
   // Clean up WebGL resources on unmount
   useEffect(() => {
