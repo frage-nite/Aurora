@@ -2996,11 +2996,68 @@ html[data-aurora-view="now-playing"] body {
   gap: 0 0.28em;
 }
 
+@keyframes auroraThreadWordInLeft {
+  0% {
+    opacity: 0;
+    filter: blur(3.5px);
+    transform: translate3d(-10px, 9px, 0) scale(0.66, 1.24) rotate(2.6deg);
+  }
+  34% {
+    opacity: 0.96;
+    filter: blur(0.4px);
+    transform: translate3d(2px, -2px, 0) scale(1.13, 0.92) rotate(-0.8deg);
+  }
+  58% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(-0.6px, 0.6px, 0) scale(0.97, 1.03) rotate(0.3deg);
+  }
+  80% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, -0.3px, 0) scale(1.015, 0.99) rotate(-0.1deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes auroraThreadWordInRight {
+  0% {
+    opacity: 0;
+    filter: blur(3.5px);
+    transform: translate3d(10px, 9px, 0) scale(0.66, 1.24) rotate(-2.6deg);
+  }
+  34% {
+    opacity: 0.96;
+    filter: blur(0.4px);
+    transform: translate3d(-2px, -2px, 0) scale(1.13, 0.92) rotate(0.8deg);
+  }
+  58% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0.6px, 0.6px, 0) scale(0.97, 1.03) rotate(-0.3deg);
+  }
+  80% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, -0.3px, 0) scale(1.015, 0.99) rotate(0.1deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
 .imessage-word {
   display: inline-block;
   will-change: transform, opacity, filter;
   transform-origin: center 65%;
   backface-visibility: hidden;
+  transition: color 180ms ease-out, text-shadow 200ms ease-out;
 }
 
 .imessage-word.is-pending-word {
@@ -3008,12 +3065,19 @@ html[data-aurora-view="now-playing"] body {
   pointer-events: none;
 }
 
-.imessage-word.is-revealed {
-  animation: auroraBubbleWordPop var(--native-word-ms, 380ms) linear both;
+.imessage-row.incoming .imessage-word.is-revealed {
+  animation: auroraThreadWordInLeft var(--native-word-ms, 380ms)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.imessage-row.outgoing .imessage-word.is-revealed {
+  animation: auroraThreadWordInRight var(--native-word-ms, 380ms)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .imessage-word.is-active-word {
   color: #ffffff;
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.58);
 }
 
 .style-native.is-static .imessage-row,
