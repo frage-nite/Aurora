@@ -7,6 +7,7 @@ import cassetteRollerRight from "../assets/cassette_roller_right.png";
 import cassetteShell from "../assets/cassette_shell.png";
 import cassetteTapeCoil from "../assets/cassette_tape_coil.png";
 import cassetteTapeRibbon from "../assets/cassette_tape_ribbon.png";
+import cassetteVelvetGlow from "../assets/cassette_velvet_glow.png";
 import {
   AudioFeatures,
   LyricsDocument,
@@ -388,7 +389,12 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       {/* Right column: Layered animated transparent Sony FX 60 cassette player */}
       <div className="cassette-player-col" aria-hidden="true">
         <div ref={cassetteWrapRef} className="cassette-body-wrap">
-          <div className="cassette-ambient-glow" />
+          <img
+            src={cassetteVelvetGlow}
+            alt=""
+            draggable={false}
+            className="cassette-velvet-glow"
+          />
 
           {/* Rotating dark magnetic tape coil */}
           <img
@@ -454,9 +460,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
             draggable={false}
             className="cassette-layer cassette-label"
           />
-
-          {/* Subtle diagonal acrylic sheen sweep */}
-          <div className="cassette-glass-sheen" />
         </div>
       </div>
     </div>

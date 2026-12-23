@@ -2566,17 +2566,35 @@ html[data-aurora-view="now-playing"] body {
   width: 106px;
 }
 
-.cassette-ambient-glow {
+@keyframes auroraCassetteVelvetBreath {
+  0%,
+  100% {
+    opacity: 0.84;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.cassette-velvet-glow {
   position: absolute;
-  inset: -14% -10%;
-  border-radius: 26%;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(138, 178, 240, 0.24) 0%,
-    rgba(96, 122, 192, 0.12) 44%,
-    transparent 74%
-  );
+  left: -22%;
+  top: -26%;
+  width: 144%;
+  height: 152%;
+  object-fit: fill;
+  user-select: none;
   pointer-events: none;
+  z-index: 0;
+  will-change: opacity;
+  animation: auroraCassetteVelvetBreath 9s ease-in-out infinite;
+}
+
+.cassette-player-stage.mode-card .cassette-velvet-glow,
+.cassette-player-stage.is-paused .cassette-velvet-glow,
+.cassette-player-stage.is-reduced-motion .cassette-velvet-glow {
+  animation: none;
+  opacity: 0.92;
 }
 
 .cassette-layer {
@@ -2657,29 +2675,6 @@ html[data-aurora-view="now-playing"] body {
 
 .cassette-label {
   z-index: 6;
-}
-
-.cassette-glass-sheen {
-  position: absolute;
-  inset: 2%;
-  z-index: 7;
-  border-radius: 5px;
-  overflow: hidden;
-  background: linear-gradient(
-    115deg,
-    transparent 34%,
-    rgba(255, 255, 255, 0.16) 50%,
-    transparent 66%
-  );
-  pointer-events: none;
-  mix-blend-mode: screen;
-  opacity: 0.18;
-  animation: auroraCassetteSheen 7.5s ease-in-out infinite;
-}
-
-.cassette-player-stage.is-paused .cassette-glass-sheen,
-.cassette-player-stage.is-reduced-motion .cassette-glass-sheen {
-  animation: none;
 }
 
 .cassette-player-stage.is-reduced-motion .cassette-tape-coil,
