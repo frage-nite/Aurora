@@ -3000,16 +3000,19 @@ html[data-aurora-view="now-playing"] body {
   0% {
     opacity: 0;
     filter: blur(3.5px);
-    transform: translate3d(-10px, 9px, 0) scale(0.66, 1.24) rotate(2.6deg);
+    letter-spacing: 0.045em;
+    transform: translate3d(-10px, 9px, 0) scale(0.66, 1.24) rotate(2.8deg);
   }
   34% {
     opacity: 0.96;
     filter: blur(0.4px);
+    letter-spacing: -0.018em;
     transform: translate3d(2px, -2px, 0) scale(1.13, 0.92) rotate(-0.8deg);
   }
   58% {
     opacity: 1;
     filter: blur(0px);
+    letter-spacing: -0.012em;
     transform: translate3d(-0.6px, 0.6px, 0) scale(0.97, 1.03) rotate(0.3deg);
   }
   80% {
@@ -3020,6 +3023,7 @@ html[data-aurora-view="now-playing"] body {
   100% {
     opacity: 1;
     filter: blur(0px);
+    letter-spacing: -0.012em;
     transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
   }
 }
@@ -3028,16 +3032,19 @@ html[data-aurora-view="now-playing"] body {
   0% {
     opacity: 0;
     filter: blur(3.5px);
-    transform: translate3d(10px, 9px, 0) scale(0.66, 1.24) rotate(-2.6deg);
+    letter-spacing: 0.045em;
+    transform: translate3d(10px, 9px, 0) scale(0.66, 1.24) rotate(-2.8deg);
   }
   34% {
     opacity: 0.96;
     filter: blur(0.4px);
+    letter-spacing: -0.018em;
     transform: translate3d(-2px, -2px, 0) scale(1.13, 0.92) rotate(0.8deg);
   }
   58% {
     opacity: 1;
     filter: blur(0px);
+    letter-spacing: -0.012em;
     transform: translate3d(0.6px, 0.6px, 0) scale(0.97, 1.03) rotate(-0.3deg);
   }
   80% {
@@ -3048,7 +3055,32 @@ html[data-aurora-view="now-playing"] body {
   100% {
     opacity: 1;
     filter: blur(0px);
+    letter-spacing: -0.012em;
     transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes auroraThreadActiveLift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1) skewX(0deg);
+  }
+  32% {
+    transform: translate3d(0, -3px, 0) scale(1.08, 1.04) skewX(-5deg);
+  }
+  65% {
+    transform: translate3d(0, -0.8px, 0) scale(1.02, 1.01) skewX(1.5deg);
+  }
+  100% {
+    transform: translate3d(0, -1px, 0) scale(1.03, 1.02) skewX(0deg);
+  }
+}
+
+@keyframes auroraThreadShimmer {
+  0% {
+    background-position: 140% 0;
+  }
+  100% {
+    background-position: -100% 0;
   }
 }
 
@@ -3075,9 +3107,31 @@ html[data-aurora-view="now-playing"] body {
     cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.imessage-row.incoming .imessage-word.is-revealed:nth-child(even) {
+  animation-name: auroraThreadWordInRight;
+}
+
+.imessage-row.outgoing .imessage-word.is-revealed:nth-child(even) {
+  animation-name: auroraThreadWordInLeft;
+}
+
 .imessage-word.is-active-word {
-  color: #ffffff;
-  text-shadow: 0 0 14px rgba(255, 255, 255, 0.58);
+  background: linear-gradient(
+    105deg,
+    #ffffff 0%,
+    #e0f2fe 34%,
+    #ffffff 50%,
+    #bae6fd 66%,
+    #ffffff 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.55));
+  animation:
+    auroraThreadActiveLift 340ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    auroraThreadShimmer 520ms ease-out both;
 }
 
 .style-native.is-static .imessage-row,
