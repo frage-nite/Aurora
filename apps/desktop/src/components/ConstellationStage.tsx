@@ -368,6 +368,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           fontFamily={fontFamily}
           sizeScale={sizeScale}
           staticMode={staticCard}
+          isPlaying={autoPlayDemo || (clockAnchorRef?.current?.isPlaying ?? isPlaying)}
           reducedMotion={reducedMotion}
         />
       </div>

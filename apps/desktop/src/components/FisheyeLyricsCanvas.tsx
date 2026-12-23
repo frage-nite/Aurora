@@ -10,6 +10,7 @@ interface FisheyeLyricsCanvasProps {
   fontFamily: string;
   sizeScale: number;
   staticMode?: boolean;
+  isPlaying?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -30,6 +31,8 @@ uniform float u_aspect;
 uniform float u_barrel;
 uniform float u_pop;
 uniform float u_scanLines;
+uniform float u_chroma;
+uniform float u_wave;
 
 void main() {
   // Centered coordinates scaled for spherical fisheye barrel warp
@@ -42,6 +45,8 @@ void main() {
   vec2 src = (p * (1.0 + u_barrel * r2)) / zoom;
   // Extra vertical spherical pinch near left/right edges so top & bottom rows arc naturally
   src.y *= (1.0 + 0.16 * p.x * p.x);
+  // Subtle kinetic horizontal CRT shimmer wave on active word hits
+  src.x += u_wave * 0.008 * sin(p.y * 9.0 + u_wave * 4.0);
 
   vec2 suv = src * 0.5 + 0.5;
   if (suv.x < 0.002 || suv.x > 0.998 || suv.y < 0.002 || suv.y > 0.998) {
@@ -50,6 +55,13 @@ void main() {
   }
 
   vec4 col = texture2D(u_tex, suv);
+  if (u_chroma > 0.0002) {
+    float rCh = texture2D(u_tex, clamp(suv - vec2(u_chroma, 0.0), 0.002, 0.998)).r;
+    float bCh = texture2D(u_tex, clamp(suv + vec2(u_chroma, 0.0), 0.002, 0.998)).b;
+    col.r = max(col.r, rCh * 0.92);
+    col.b = max(col.b, bCh * 0.95);
+    col.a = max(col.a, max(rCh, bCh) * 0.42);
+  }
   if (col.a < 0.004) {
     gl_FragColor = vec4(0.0);
     return;
@@ -144,6 +156,8 @@ interface GlFisheyeState {
   barrelLoc: WebGLUniformLocation | null;
   popLoc: WebGLUniformLocation | null;
   scanLoc: WebGLUniformLocation | null;
+  chromaLoc: WebGLUniformLocation | null;
+  waveLoc: WebGLUniformLocation | null;
 }
 
 function initGl(canvas: HTMLCanvasElement): GlFisheyeState | null {
@@ -206,11 +220,14 @@ function initGl(canvas: HTMLCanvasElement): GlFisheyeState | null {
     barrelLoc: gl.getUniformLocation(prog, "u_barrel"),
     popLoc: gl.getUniformLocation(prog, "u_pop"),
     scanLoc: gl.getUniformLocation(prog, "u_scanLines"),
+    chromaLoc: gl.getUniformLocation(prog, "u_chroma"),
+    waveLoc: gl.getUniformLocation(prog, "u_wave"),
   };
 }
 
 interface WordSprite {
   globalIdx: number;
+  rowRole: "top" | "mid" | "bot";
   cx: number;
   cy: number;
   w: number;
@@ -323,6 +340,7 @@ function buildLineWordSprites(
 
       sprites.push({
         globalIdx: w.globalIdx,
+        rowRole: row.role,
         cx: x + wordWidths[i] * 0.5,
         cy: yMid,
         w: sw,
@@ -347,6 +365,7 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
   fontFamily,
   sizeScale,
   staticMode = false,
+  isPlaying = true,
   reducedMotion = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -429,21 +448,33 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
 
       let needsMoreFrames = false;
       let linePopZoom = 1.0;
+      let chromaSplit = 0.0;
+      let waveAmount = 0.0;
 
       if (!hidden && spritesRef.current.length > 0) {
         if (!instantStatic) {
           const lineElapsedSec = (frameNow - lineTriggerPerfRef.current) / 1000;
-          const lineDisp = springDisplacement(lineElapsedSec, 0.66, 17.5);
+          const lineDisp = springDisplacement(lineElapsedSec, 0.64, 17.5);
           if (Math.abs(lineDisp) > 0.002) needsMoreFrames = true;
 
           const pulseElapsedSec = (frameNow - lastWordPulsePerfRef.current) / 1000;
           const wordPulse =
             pulseElapsedSec < 0.45
-              ? Math.exp(-pulseElapsedSec * 12) * Math.sin(pulseElapsedSec * 24) * 0.022
+              ? Math.exp(-pulseElapsedSec * 11) * Math.sin(pulseElapsedSec * 26) * 0.028
               : 0;
           if (pulseElapsedSec < 0.45) needsMoreFrames = true;
 
-          linePopZoom = 1.0 - lineDisp * 0.065 + wordPulse;
+          // Kinetic RGB phosphor split + subtle CRT horizontal ripple on word arrival
+          if (pulseElapsedSec < 0.28) {
+            const decay = Math.exp(-pulseElapsedSec * 13);
+            chromaSplit = (mode === "card" ? 0.003 : 0.0065) * decay;
+            waveAmount = decay * Math.sin(pulseElapsedSec * 28);
+          }
+
+          linePopZoom = 1.0 - lineDisp * 0.072 + wordPulse;
+          if (isPlaying) {
+            needsMoreFrames = true;
+          }
         }
 
         for (const sp of spritesRef.current) {
@@ -456,8 +487,11 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
           }
 
           let alpha = 1;
-          let scale = 1;
+          let scaleX = 1;
+          let scaleY = 1;
+          let dx = 0;
           let dy = 0;
+          let rot = 0;
 
           if (!instantStatic && trigPerf !== undefined) {
             const tSec = (frameNow - trigPerf) / 1000;
@@ -465,22 +499,37 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
               needsMoreFrames = true;
               continue;
             }
-            const disp = springDisplacement(tSec, 0.54, 21.0);
-            if (tSec < 0.72 || Math.abs(disp) > 0.002) {
+            const disp = springDisplacement(tSec, 0.50, 21.5);
+            if (tSec < 0.74 || Math.abs(disp) > 0.002) {
               needsMoreFrames = true;
             }
-            alpha = Math.min(1, tSec / 0.095);
-            // Elastic pop: 0.60 -> ~1.09 -> 0.98 -> 1.0
-            scale = 1.0 - 0.4 * disp;
-            // Subtle vertical bounce: +12% font height -> slight overshoot -> 0
-            dy = sp.fontPx * 0.16 * disp;
+            alpha = Math.min(1, tSec / 0.085);
+
+            // Kinetic squash-and-stretch + alternating directional sweep + micro-tilt
+            const dir = sp.rowRole === "mid" ? 1 : -1;
+            const tiltSign = sp.globalIdx % 2 === 0 ? -1 : 1;
+            scaleX = 1.0 - 0.36 * disp;
+            scaleY = 1.0 - 0.14 * disp + 0.16 * Math.sin(Math.min(1, tSec * 6.5) * Math.PI) * Math.exp(-tSec * 7);
+            dx = dir * sp.fontPx * 0.22 * disp;
+            dy = sp.fontPx * 0.18 * disp;
+            rot = tiltSign * 0.055 * disp;
+
+            // Gentle continuous kinetic float while music is playing
+            if (isPlaying && mode !== "card") {
+              const phase = frameNow * 0.0026 + sp.globalIdx * 0.92;
+              dy += Math.sin(phase) * (sp.fontPx * 0.028);
+              rot += Math.cos(phase * 0.78) * 0.008;
+            }
           }
 
           ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.translate(sp.cx, sp.cy + dy);
-          if (Math.abs(scale - 1) > 0.0005) {
-            ctx.scale(scale, scale);
+          ctx.translate(sp.cx + dx, sp.cy + dy);
+          if (Math.abs(rot) > 0.0002) {
+            ctx.rotate(rot);
+          }
+          if (Math.abs(scaleX - 1) > 0.0005 || Math.abs(scaleY - 1) > 0.0005) {
+            ctx.scale(scaleX, scaleY);
           }
           ctx.drawImage(sp.sprite, -sp.w * 0.5, -sp.h * 0.5);
           ctx.restore();
@@ -517,6 +566,8 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
       gl.uniform1f(state.barrelLoc, 0.34);
       gl.uniform1f(state.popLoc, linePopZoom);
       gl.uniform1f(state.scanLoc, mode === "card" ? 42.0 : 96.0);
+      gl.uniform1f(state.chromaLoc, chromaSplit);
+      gl.uniform1f(state.waveLoc, waveAmount);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       return needsMoreFrames;
@@ -541,7 +592,7 @@ export const FisheyeLyricsCanvas: React.FC<FisheyeLyricsCanvasProps> = ({
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [lineKey, words, activeWordIndex, hidden, mode, fontFamily, pxW, pxH, staticMode, reducedMotion]);
+  }, [lineKey, words, activeWordIndex, hidden, mode, fontFamily, pxW, pxH, staticMode, isPlaying, reducedMotion]);
 
   // Clean up WebGL resources on unmount
   useEffect(() => {
