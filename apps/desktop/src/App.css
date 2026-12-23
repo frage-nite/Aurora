@@ -2566,17 +2566,31 @@ html[data-aurora-view="now-playing"] body {
   width: 106px;
 }
 
-@keyframes auroraCassetteVelvetBreath {
+@keyframes auroraCassetteAmberDrift {
   0%,
   100% {
-    opacity: 0.84;
+    opacity: 0.72;
+    transform: translate3d(-2%, 1.5%, 0) scale(0.97);
   }
   50% {
-    opacity: 1;
+    opacity: 0.94;
+    transform: translate3d(2.5%, -2%, 0) scale(1.04);
   }
 }
 
-.cassette-velvet-glow {
+@keyframes auroraCassettePlumDrift {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: translate3d(2%, -1.5%, 0) scale(1.02);
+  }
+  50% {
+    opacity: 0.56;
+    transform: translate3d(-2.5%, 2%, 0) scale(0.96);
+  }
+}
+
+.cassette-glow-layer {
   position: absolute;
   left: -22%;
   top: -26%;
@@ -2586,15 +2600,22 @@ html[data-aurora-view="now-playing"] body {
   user-select: none;
   pointer-events: none;
   z-index: 0;
-  will-change: opacity;
-  animation: auroraCassetteVelvetBreath 9s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
-.cassette-player-stage.mode-card .cassette-velvet-glow,
-.cassette-player-stage.is-paused .cassette-velvet-glow,
-.cassette-player-stage.is-reduced-motion .cassette-velvet-glow {
+.cassette-amber-lamp {
+  animation: auroraCassetteAmberDrift 11s ease-in-out infinite;
+}
+
+.cassette-plum-shadow {
+  animation: auroraCassettePlumDrift 14s ease-in-out infinite;
+}
+
+.cassette-player-stage.mode-card .cassette-glow-layer,
+.cassette-player-stage.is-paused .cassette-glow-layer,
+.cassette-player-stage.is-reduced-motion .cassette-glow-layer {
   animation: none;
-  opacity: 0.92;
+  opacity: 0.82;
 }
 
 .cassette-layer {

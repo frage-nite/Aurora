@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import cassetteAmberLamp from "../assets/cassette_amber_lamp.png";
 import cassetteLabel from "../assets/cassette_label.png";
+import cassettePlumShadow from "../assets/cassette_plum_shadow.png";
 import cassetteReelLeft from "../assets/cassette_reel_left.png";
 import cassetteReelRight from "../assets/cassette_reel_right.png";
 import cassetteRollerLeft from "../assets/cassette_roller_left.png";
@@ -7,7 +9,6 @@ import cassetteRollerRight from "../assets/cassette_roller_right.png";
 import cassetteShell from "../assets/cassette_shell.png";
 import cassetteTapeCoil from "../assets/cassette_tape_coil.png";
 import cassetteTapeRibbon from "../assets/cassette_tape_ribbon.png";
-import cassetteVelvetGlow from "../assets/cassette_velvet_glow.png";
 import {
   AudioFeatures,
   LyricsDocument,
@@ -390,10 +391,16 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       <div className="cassette-player-col" aria-hidden="true">
         <div ref={cassetteWrapRef} className="cassette-body-wrap">
           <img
-            src={cassetteVelvetGlow}
+            src={cassettePlumShadow}
             alt=""
             draggable={false}
-            className="cassette-velvet-glow"
+            className="cassette-glow-layer cassette-plum-shadow"
+          />
+          <img
+            src={cassetteAmberLamp}
+            alt=""
+            draggable={false}
+            className="cassette-glow-layer cassette-amber-lamp"
           />
 
           {/* Rotating dark magnetic tape coil */}
