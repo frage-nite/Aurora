@@ -1371,6 +1371,33 @@ async fn update_preferences(
         guard.preferences = preferences.clone();
         guard.monitors = m.clone();
         save_preferences(&guard.prefs_path, &guard.preferences);
+        // Refresh selected timeline position to current monotonic time before emitting
+        // so switching styles in the overlay never receives a stale poll timestamp.
+        let now_ms = guard.now_monotonic_ms();
+        let live_pos_opt = guard.timeline_anchor.as_ref().and_then(|anchor| {
+            if anchor.was_playing {
+                let elapsed = now_ms.saturating_sub(anchor.anchor_mono_ms) as f64;
+                Some(
+                    anchor
+                        .anchor_pos_ms
+                        .saturating_add((elapsed * anchor.playback_rate).round() as u64),
+                )
+            } else {
+                None
+            }
+        });
+        if let (Some(live_pos), Some(sel)) = (live_pos_opt, guard.arbitrated.selected.as_mut()) {
+            let dur_cap = sel
+                .timeline
+                .duration_ms
+                .or_else(|| sel.identity.as_ref().and_then(|i| i.duration_ms));
+            sel.timeline.position_ms = if let Some(d) = dur_cap {
+                live_pos.min(d)
+            } else {
+                live_pos
+            };
+            sel.timeline.sampled_at_monotonic_ms = now_ms;
+        }
         (
             guard.snapshot(),
             guard.fullscreen_paused,

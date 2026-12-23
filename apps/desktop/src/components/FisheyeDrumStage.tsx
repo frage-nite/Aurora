@@ -171,7 +171,10 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
   const lastLensTransformRef = useRef<string>("");
 
   const pllRef = useRef<PlaybackClockPll>({
-    smoothedPosMs: positionMs,
+    smoothedPosMs:
+      !autoPlayDemo && clockAnchorRef?.current
+        ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+        : positionMs,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
     lastTrackKey: doc.trackKey,
   });
@@ -268,7 +271,9 @@ export const FisheyeDrumStage: React.FC<FisheyeDrumStageProps> = ({
           : 0;
       return reducedMotion ? 1600 : elapsed % cycleMs;
     }
-    return positionMs;
+    return clockAnchorRef?.current
+      ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+      : positionMs;
   }, [autoPlayDemo, doc.lines.length, reducedMotion]);
 
   const [lineSnap, setLineSnap] = useState<LineSnapshot>(() =>

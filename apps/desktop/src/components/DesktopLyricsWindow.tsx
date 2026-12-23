@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AudioFeatures, AuroraAppState, LyricStyleId } from "../types/aurora";
-import { LiveClockAnchor, synthesizeTimedLinesFromPlain } from "../utils/wordSync";
+import {
+  LiveClockAnchor,
+  resolveAnchoredTargetMs,
+  synthesizeTimedLinesFromPlain,
+} from "../utils/wordSync";
 import { LyricStyleRenderer } from "./LyricStyleRenderer";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 
@@ -90,6 +94,9 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
   }
 
   if (pacedDoc && pacedDoc.lines.length > 0) {
+    const liveSyncPosMs = clockAnchorRef?.current
+      ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+      : positionMs;
     return (
       <main
         className="desktop-lyrics-overlay"
@@ -102,7 +109,7 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
           <LyricStyleRenderer
             styleId={styleId}
             doc={pacedDoc}
-            positionMs={positionMs}
+            positionMs={liveSyncPosMs}
             preferences={prefs}
             palette={palette}
             audioFeatures={audioFeatures}

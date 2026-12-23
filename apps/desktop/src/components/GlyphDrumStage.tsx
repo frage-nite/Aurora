@@ -458,6 +458,7 @@ function buildLineWordAtlas(
   let totalH = 64;
 
   for (let attempt = 0; attempt < 8; attempt++) {
+
     placements = [];
     let curX = padPix;
     let curY = padPix;
@@ -473,8 +474,7 @@ function buildLineWordAtlas(
           curY += rowH + padPix;
           rowH = 0;
         }
-        placements.push({ m, px1: curX, py1: curY, px2: curX + pw + padPix, py2: curY, pw, ph });
-        curX += pairW + padPix;
+        placements.push({ m, px1: curX, py1: curY, px2: curX + pw + padPix, py2: curY, pw, ph }); curX += pairW + padPix;
         rowH = Math.max(rowH, ph);
       } else {
         if (curX + pw + padPix > maxAtlasW) {
@@ -587,7 +587,10 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
   const glResRef = useRef<GlFboResources | null>(null);
 
   const pllRef = useRef<PlaybackClockPll>({
-    smoothedPosMs: positionMs,
+    smoothedPosMs:
+      !autoPlayDemo && clockAnchorRef?.current
+        ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+        : positionMs,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
     lastTrackKey: doc.trackKey,
   });
@@ -1341,9 +1344,8 @@ const GlyphDrumStageInner: React.FC<GlyphDrumStageProps> = ({
     <div
       ref={containerRef}
       aria-label={doc.lines[0]?.text ?? "Glyph"}
-      className={`lyric-stage glyph-drum-stage mode-${mode} ${
-        reducedMotion ? "is-reduced-motion" : ""
-      }`}
+      className={`lyric-stage glyph-drum-stage mode-${mode} ${reducedMotion ? "is-reduced-motion" : ""
+        }`}
     >
       <canvas ref={glCanvasRef} className="glyph-drum-gl-canvas" aria-hidden="true" />
       <canvas

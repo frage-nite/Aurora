@@ -149,8 +149,13 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   const lastAdvancePerfRef = useRef<number>(0);
   const lastLivePlayingRef = useRef<boolean | null>(null);
 
+  const resolvedStartPos =
+    !autoPlayDemo && clockAnchorRef?.current
+      ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+      : positionMs;
+
   const pllRef = useRef<PlaybackClockPll>({
-    smoothedPosMs: positionMs,
+    smoothedPosMs: resolvedStartPos,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
     lastTrackKey: doc.trackKey,
   });
@@ -189,7 +194,9 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           : 0;
       return reducedMotion ? 1600 : elapsed % cycleMs;
     }
-    return positionMs;
+    return clockAnchorRef?.current
+      ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
+      : positionMs;
   }, [autoPlayDemo, doc.lines.length, reducedMotion]);
 
   const [snap, setSnap] = useState<DiscreteCassetteLyricSnapshot>(() =>
