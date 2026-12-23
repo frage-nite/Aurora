@@ -147,6 +147,8 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   const plumGlowRef = useRef<HTMLImageElement | null>(null);
 
   const beatRef = useRef(0);
+  const bassGlowRef = useRef(0);
+  const midGlowRef = useRef(0);
   const flowTimeRef = useRef(0);
   // Persistent rotation angles so pausing holds exact position with zero snap-back
   const anglesRef = useRef({
@@ -302,7 +304,34 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         effectivePlaying = !p.reducedMotion && (anchorPlaying || recentlyAdvanced);
       }
 
-      // Advance cassette reel/coil/roller rotation + non-repeating water-like glow drift
+      // Smooth GPU beat-reactive pulse on the cassette body + music-synced glow (like Border Glow)
+      const rawAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
+      const musicLive = rawAudio.active && effectivePlaying;
+      const targetBeat = musicLive ? rawAudio.beatPulse : 0;
+      const targetBass = musicLive ? rawAudio.low : 0;
+      const targetMid = musicLive ? rawAudio.mid : 0;
+
+      const alpha = 1 - Math.exp(-dt / 80);
+      const glowAlpha = 1 - Math.exp(-dt / 90);
+      beatRef.current =
+        Math.abs(targetBeat - beatRef.current) < 0.002
+          ? targetBeat
+          : beatRef.current + (targetBeat - beatRef.current) * alpha;
+      bassGlowRef.current =
+        Math.abs(targetBass - bassGlowRef.current) < 0.002
+          ? targetBass
+          : bassGlowRef.current + (targetBass - bassGlowRef.current) * glowAlpha;
+      midGlowRef.current =
+        Math.abs(targetMid - midGlowRef.current) < 0.002
+          ? targetMid
+          : midGlowRef.current + (targetMid - midGlowRef.current) * glowAlpha;
+
+      if (cassetteWrapRef.current) {
+        const scale = 1 + beatRef.current * 0.026;
+        cassetteWrapRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      }
+
+      // Advance non-repeating fluid glow drift + reactive music swell
       if (effectivePlaying && dt > 0) {
         const sec = (dt / 1000) * effectiveRate;
         const a = anglesRef.current;
@@ -314,21 +343,29 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
 
         flowTimeRef.current += dt / 1000;
         const ft = flowTimeRef.current;
+        const beat = beatRef.current;
+        const bass = bassGlowRef.current;
+        const mid = midGlowRef.current;
+
         if (amberGlowRef.current) {
-          const ax = 2.8 * Math.sin(ft * 0.23) + 1.5 * Math.cos(ft * 0.59 + 1.1);
-          const ay = 2.2 * Math.cos(ft * 0.31 + 0.4) + 1.2 * Math.sin(ft * 0.71);
-          const as = 1 + 0.028 * Math.sin(ft * 0.29 + 0.7) + 0.014 * Math.cos(ft * 0.53);
-          const ar = 2.8 * Math.sin(ft * 0.19 + 2.0);
-          const ao = 0.78 + 0.1 * Math.sin(ft * 0.37 + 0.3) + 0.04 * Math.cos(ft * 0.67);
+          const ax = 2.4 * Math.sin(ft * 0.23) + 1.3 * Math.cos(ft * 0.59 + 1.1);
+          const ay = 1.9 * Math.cos(ft * 0.31 + 0.4) + 1.0 * Math.sin(ft * 0.71);
+          const ar = 2.5 * Math.sin(ft * 0.19 + 2.0);
+          const reactiveScale = musicLive ? bass * 0.14 + beat * 0.09 : 0;
+          const reactiveOpacity = musicLive ? bass * 0.22 + beat * 0.14 : 0;
+          const as = (musicLive ? 0.94 : 1.0) + 0.024 * Math.sin(ft * 0.29 + 0.7) + reactiveScale;
+          const ao = Math.min(1, (musicLive ? 0.62 : 0.76) + 0.08 * Math.sin(ft * 0.37 + 0.3) + reactiveOpacity);
           amberGlowRef.current.style.transform = `translate3d(${ax.toFixed(2)}%, ${ay.toFixed(2)}%, 0) rotate(${ar.toFixed(2)}deg) scale(${as.toFixed(4)})`;
           amberGlowRef.current.style.opacity = ao.toFixed(3);
         }
         if (plumGlowRef.current) {
-          const px = 2.6 * Math.cos(ft * 0.19 + 1.7) + 1.4 * Math.sin(ft * 0.47);
-          const py = 2.4 * Math.sin(ft * 0.27 + 0.9) + 1.1 * Math.cos(ft * 0.61);
-          const ps = 1 + 0.025 * Math.cos(ft * 0.21 + 1.2) + 0.012 * Math.sin(ft * 0.43);
-          const pr = 2.4 * Math.cos(ft * 0.17 + 0.5);
-          const po = 0.72 + 0.1 * Math.cos(ft * 0.31 + 1.4) + 0.04 * Math.sin(ft * 0.57);
+          const px = 2.2 * Math.cos(ft * 0.19 + 1.7) + 1.2 * Math.sin(ft * 0.47);
+          const py = 2.0 * Math.sin(ft * 0.27 + 0.9) + 0.9 * Math.cos(ft * 0.61);
+          const pr = 2.2 * Math.cos(ft * 0.17 + 0.5);
+          const reactiveScale = musicLive ? mid * 0.12 + beat * 0.05 : 0;
+          const reactiveOpacity = musicLive ? mid * 0.24 + beat * 0.08 : 0;
+          const ps = (musicLive ? 0.95 : 1.0) + 0.022 * Math.cos(ft * 0.21 + 1.2) + reactiveScale;
+          const po = Math.min(1, (musicLive ? 0.56 : 0.7) + 0.08 * Math.cos(ft * 0.31 + 1.4) + reactiveOpacity);
           plumGlowRef.current.style.transform = `translate3d(${px.toFixed(2)}%, ${py.toFixed(2)}%, 0) rotate(${pr.toFixed(2)}deg) scale(${ps.toFixed(4)})`;
           plumGlowRef.current.style.opacity = po.toFixed(3);
         }
@@ -343,21 +380,6 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
           stageRef.current.classList.toggle("is-spinning", effectivePlaying);
           stageRef.current.classList.toggle("is-paused", !effectivePlaying);
         }
-      }
-
-      // Smooth GPU beat-reactive pulse on the cassette body
-      const rawAudio = p.audioFeaturesRef?.current ?? p.audioFeatures;
-      const targetBeat =
-        rawAudio.active && effectivePlaying ? rawAudio.beatPulse : 0;
-      const alpha = 1 - Math.exp(-dt / 80);
-      beatRef.current =
-        Math.abs(targetBeat - beatRef.current) < 0.002
-          ? targetBeat
-          : beatRef.current + (targetBeat - beatRef.current) * alpha;
-
-      if (cassetteWrapRef.current) {
-        const scale = 1 + beatRef.current * 0.026;
-        cassetteWrapRef.current.style.transform = `scale(${scale.toFixed(4)})`;
       }
 
       // Commit React ONLY on discrete word/line transitions
