@@ -2996,35 +2996,29 @@ html[data-aurora-view="now-playing"] body {
   gap: 0 0.28em;
 }
 
-@keyframes auroraThreadSilkWipe {
+@keyframes auroraThreadCharMaskRise {
   0% {
     opacity: 0;
-    filter: blur(5px);
-    clip-path: inset(-20% 100% -20% -10%);
-    transform: translate3d(0, 5px, 0) scale(0.985);
-  }
-  45% {
-    opacity: 0.88;
-    filter: blur(1.4px);
-    clip-path: inset(-20% 18% -20% -10%);
-    transform: translate3d(0, 1.4px, 0) scale(0.996);
+    transform: translate3d(0, 115%, 0);
   }
   100% {
     opacity: 1;
-    filter: blur(0px);
-    clip-path: inset(-20% -15% -20% -10%);
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0%, 0);
   }
 }
 
-.imessage-word {
+.imessage-word-mask {
   display: inline-block;
-  will-change: transform, opacity, filter, clip-path;
-  transform-origin: center center;
+  padding-bottom: 0.08em;
+  overflow: hidden;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.imessage-char {
+  display: inline-block;
+  will-change: transform, opacity;
   backface-visibility: hidden;
-  transition:
-    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    text-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .imessage-word.is-pending-word {
@@ -3032,20 +3026,24 @@ html[data-aurora-view="now-playing"] body {
   pointer-events: none;
 }
 
-.imessage-word.is-revealed {
-  opacity: 0.86;
-  animation: auroraThreadSilkWipe 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.imessage-word.is-pending-word .imessage-char {
+  opacity: 0;
+  transform: translate3d(0, 115%, 0);
+}
+
+.imessage-word.is-revealed .imessage-char {
+  animation: auroraThreadCharMaskRise var(--native-word-ms, 380ms)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .imessage-word.is-active-word {
-  opacity: 1;
   color: #ffffff;
-  text-shadow: 0 0 12px rgba(255, 255, 255, 0.38);
 }
 
 .style-native.is-static .imessage-row,
 .style-native.is-static .imessage-bubble,
-.style-native.is-static .imessage-word {
+.style-native.is-static .imessage-word,
+.style-native.is-static .imessage-char {
   animation: none !important;
   filter: none !important;
   transform: none !important;

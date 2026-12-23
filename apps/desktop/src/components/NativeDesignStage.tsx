@@ -316,11 +316,23 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
                         return (
                           <span
                             key={`${item.id}-w-${w.index}`}
-                            className={`imessage-word ${
+                            className={`imessage-word imessage-word-mask ${
                               shown ? "is-revealed" : "is-pending-word"
                             } ${w.active ? "is-active-word" : ""}`.trim()}
                           >
-                            {w.text}
+                            {Array.from(w.text).map((ch, charIdx) => (
+                              <span
+                                key={`${item.id}-w-${w.index}-c-${charIdx}`}
+                                className="imessage-char"
+                                style={
+                                  shown && !isStatic
+                                    ? { animationDelay: `${charIdx * 22}ms` }
+                                    : undefined
+                                }
+                              >
+                                {ch}
+                              </span>
+                            ))}
                           </span>
                         );
                       })}
