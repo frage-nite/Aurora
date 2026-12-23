@@ -143,8 +143,11 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
   const rightReelRef = useRef<HTMLImageElement | null>(null);
   const leftRollerRef = useRef<HTMLImageElement | null>(null);
   const rightRollerRef = useRef<HTMLImageElement | null>(null);
+  const amberGlowRef = useRef<HTMLImageElement | null>(null);
+  const plumGlowRef = useRef<HTMLImageElement | null>(null);
 
   const beatRef = useRef(0);
+  const flowTimeRef = useRef(0);
   // Persistent rotation angles so pausing holds exact position with zero snap-back
   const anglesRef = useRef({
     coil: 0,
@@ -299,7 +302,7 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         effectivePlaying = !p.reducedMotion && (anchorPlaying || recentlyAdvanced);
       }
 
-      // Advance cassette reel/coil/roller rotation imperatively on GPU transforms
+      // Advance cassette reel/coil/roller rotation + non-repeating water-like glow drift
       if (effectivePlaying && dt > 0) {
         const sec = (dt / 1000) * effectiveRate;
         const a = anglesRef.current;
@@ -308,6 +311,27 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
         a.rightReel = (a.rightReel + RIGHT_REEL_DEG_PER_SEC * sec) % 360;
         a.roller = (a.roller + ROLLER_DEG_PER_SEC * sec) % 360;
         applyAngles();
+
+        flowTimeRef.current += dt / 1000;
+        const ft = flowTimeRef.current;
+        if (amberGlowRef.current) {
+          const ax = 2.8 * Math.sin(ft * 0.23) + 1.5 * Math.cos(ft * 0.59 + 1.1);
+          const ay = 2.2 * Math.cos(ft * 0.31 + 0.4) + 1.2 * Math.sin(ft * 0.71);
+          const as = 1 + 0.028 * Math.sin(ft * 0.29 + 0.7) + 0.014 * Math.cos(ft * 0.53);
+          const ar = 2.8 * Math.sin(ft * 0.19 + 2.0);
+          const ao = 0.78 + 0.1 * Math.sin(ft * 0.37 + 0.3) + 0.04 * Math.cos(ft * 0.67);
+          amberGlowRef.current.style.transform = `translate3d(${ax.toFixed(2)}%, ${ay.toFixed(2)}%, 0) rotate(${ar.toFixed(2)}deg) scale(${as.toFixed(4)})`;
+          amberGlowRef.current.style.opacity = ao.toFixed(3);
+        }
+        if (plumGlowRef.current) {
+          const px = 2.6 * Math.cos(ft * 0.19 + 1.7) + 1.4 * Math.sin(ft * 0.47);
+          const py = 2.4 * Math.sin(ft * 0.27 + 0.9) + 1.1 * Math.cos(ft * 0.61);
+          const ps = 1 + 0.025 * Math.cos(ft * 0.21 + 1.2) + 0.012 * Math.sin(ft * 0.43);
+          const pr = 2.4 * Math.cos(ft * 0.17 + 0.5);
+          const po = 0.72 + 0.1 * Math.cos(ft * 0.31 + 1.4) + 0.04 * Math.sin(ft * 0.57);
+          plumGlowRef.current.style.transform = `translate3d(${px.toFixed(2)}%, ${py.toFixed(2)}%, 0) rotate(${pr.toFixed(2)}deg) scale(${ps.toFixed(4)})`;
+          plumGlowRef.current.style.opacity = po.toFixed(3);
+        }
       } else if (lastLivePlayingRef.current === null) {
         applyAngles();
       }
@@ -391,12 +415,14 @@ export const ConstellationStage: React.FC<ConstellationStageProps> = ({
       <div className="cassette-player-col" aria-hidden="true">
         <div ref={cassetteWrapRef} className="cassette-body-wrap">
           <img
+            ref={plumGlowRef}
             src={cassettePlumShadow}
             alt=""
             draggable={false}
             className="cassette-glow-layer cassette-plum-shadow"
           />
           <img
+            ref={amberGlowRef}
             src={cassetteAmberLamp}
             alt=""
             draggable={false}
