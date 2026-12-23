@@ -23,7 +23,10 @@ import {
 } from "../utils/wordSync";
 import { ConstellationStageMode } from "../utils/constellationLayout";
 import { resolveFontFamily } from "../data/stylesCatalog";
-import { FisheyeLyricsCanvas } from "./FisheyeLyricsCanvas";
+import {
+  FisheyeLyricsCanvas,
+  sliceActiveFisheyeChunk,
+} from "./FisheyeLyricsCanvas";
 
 interface ConstellationStageProps {
   doc: LyricsDocument;
@@ -91,14 +94,16 @@ function extractCassetteSnapshot(
     Math.min(1, (posMs - lineStart) / (lineEnd - lineStart))
   );
 
+  const chunk = sliceActiveFisheyeChunk(frame.words, activeIdx);
+
   return {
-    key: `${doc.trackKey}::${frame.line?.id ?? frame.lineIndex}::w-${activeIdx}::h-${hidden ? 1 : 0}`,
-    lineIndex: frame.lineIndex,
+    key: `${doc.trackKey}::${frame.line?.id ?? frame.lineIndex}::c-${chunk.chunkIndex}::w-${chunk.activeWordIndex}::h-${hidden ? 1 : 0}`,
+    lineIndex: frame.lineIndex * 100 + chunk.chunkIndex,
     lineText: frame.line?.text ?? "",
     prevLineText,
     nextLineText: nextLine?.text ?? "",
-    words: frame.words,
-    activeWordIndex: activeIdx,
+    words: chunk.words,
+    activeWordIndex: chunk.activeWordIndex,
     lineProgress,
     hidden,
   };

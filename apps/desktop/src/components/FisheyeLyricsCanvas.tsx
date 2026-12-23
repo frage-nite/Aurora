@@ -81,6 +81,69 @@ interface RowBucket {
 }
 
 /**
+ * Breaks long lyric sentences into balanced 2-to-4-word phrases so Side B's
+ * fisheye typography stays large, punchy, and visually consistent across every line.
+ */
+export function sliceActiveFisheyeChunk(
+  words: TimedWord[],
+  activeWordIndex: number
+): { words: TimedWord[]; activeWordIndex: number; chunkIndex: number } {
+  if (words.length === 0) {
+    return { words, activeWordIndex: 0, chunkIndex: 0 };
+  }
+
+  const totalChars = words.reduce((sum, w) => sum + w.text.length, 0) + Math.max(0, words.length - 1);
+  if (words.length <= 5 && totalChars <= 26) {
+    const clamped = Math.max(0, Math.min(words.length - 1, activeWordIndex));
+    return { words, activeWordIndex: clamped, chunkIndex: 0 };
+  }
+
+  const chunks: Array<{ start: number; end: number }> = [];
+  let start = 0;
+  while (start < words.length) {
+    let end = start;
+    let chars = 0;
+    while (end < words.length) {
+      const nextLen = words[end].text.length + (end > start ? 1 : 0);
+      const count = end - start + 1;
+      if (count > 1 && (count > 4 || chars + nextLen > 24)) {
+        break;
+      }
+      chars += nextLen;
+      end += 1;
+    }
+    chunks.push({ start, end });
+    start = end;
+  }
+
+  // Avoid an orphan 1-word trailing chunk by borrowing 1 word from the previous chunk
+  if (chunks.length >= 2) {
+    const last = chunks[chunks.length - 1];
+    const prev = chunks[chunks.length - 2];
+    if (last.end - last.start === 1 && prev.end - prev.start >= 3) {
+      prev.end -= 1;
+      last.start -= 1;
+    }
+  }
+
+  const clampedIdx = Math.max(0, Math.min(words.length - 1, activeWordIndex));
+  let chunkIndex = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    if (clampedIdx >= chunks[i].start && clampedIdx < chunks[i].end) {
+      chunkIndex = i;
+      break;
+    }
+  }
+
+  const activeChunk = chunks[chunkIndex];
+  return {
+    words: words.slice(activeChunk.start, activeChunk.end),
+    activeWordIndex: clampedIdx - activeChunk.start,
+    chunkIndex,
+  };
+}
+
+/**
  * Splits a lyric line into 2 or 3 chunky stacked rows like the fisheye reference
  * ("if this" / "world" / "were mine").
  */
