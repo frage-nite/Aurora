@@ -532,6 +532,7 @@ fn spawn_border_cursor_tracker(
         let mut last_sent: HashMap<String, (i32, i32, bool)> = HashMap::new();
         let mut last_interactive: HashMap<String, bool> = HashMap::new();
         let mut z_check_ticks: u32 = 0;
+        let mut prev_esc_down = false;
         while !exiting.load(Ordering::Relaxed) {
             let active_list = targets
                 .read()
@@ -542,8 +543,37 @@ fn spawn_border_cursor_tracker(
             last_interactive.retain(|label, _| active_list.iter().any(|t| t.label == *label));
 
             if active_list.is_empty() {
+                prev_esc_down = false;
                 std::thread::sleep(Duration::from_millis(140));
                 continue;
+            }
+
+            let any_black = active_list.iter().any(|t| t.black_background);
+            if any_black {
+                let esc_down = aurora_platform_windows::is_escape_key_down();
+                if esc_down && !prev_esc_down {
+                    let app_esc = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let shared = app_esc.state::<SharedRuntime>();
+                        let (snapshot, fullscreen_paused, monitors) = {
+                            let mut guard = shared.lock().await;
+                            if !guard.preferences.black_background {
+                                return;
+                            }
+                            guard.preferences.black_background = false;
+                            save_preferences(&guard.prefs_path, &guard.preferences);
+                            let m = detect_monitors(&app_esc);
+                            guard.monitors = m.clone();
+                            (guard.snapshot(), guard.fullscreen_paused, m)
+                        };
+                        sync_windows_for_state(&app_esc, &snapshot.preferences, &monitors, fullscreen_paused);
+                        restack_overlay_layers_if_needed(&app_esc, false);
+                        let _ = app_esc.emit("aurora://state", snapshot);
+                    });
+                }
+                prev_esc_down = esc_down;
+            } else {
+                prev_esc_down = false;
             }
 
             z_check_ticks = z_check_ticks.wrapping_add(1);

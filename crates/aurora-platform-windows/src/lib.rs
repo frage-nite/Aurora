@@ -453,6 +453,11 @@ mod imp {
         res
     }
 
+    pub fn is_escape_key_down() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+        unsafe { (GetAsyncKeyState(VK_ESCAPE.0 as i32) as u16 & 0x8000) != 0 }
+    }
+
     pub fn set_keep_screen_awake(active: bool) {
         unsafe {
             if active {
@@ -849,6 +854,10 @@ mod imp {
         Err("Windows GSMTC seek is only available on Windows".to_string())
     }
 
+    pub fn is_escape_key_down() -> bool {
+        false
+    }
+
     pub fn set_keep_screen_awake(_active: bool) {}
 
     pub fn is_foreground_fullscreen() -> bool {
@@ -886,9 +895,9 @@ mod imp {
 
 pub use imp::{
     WindowsGsmtcProvider, ensure_window_above_peer, get_cursor_screen_pos,
-    is_foreground_fullscreen, is_window_above_peer, list_wasapi_output_sources,
-    run_wasapi_loopback_loop, seek_media_session, send_transport_action, set_keep_screen_awake,
-    set_start_at_login,
+    is_escape_key_down, is_foreground_fullscreen, is_window_above_peer,
+    list_wasapi_output_sources, run_wasapi_loopback_loop, seek_media_session,
+    send_transport_action, set_keep_screen_awake, set_start_at_login,
 };
 
 #[cfg(test)]

@@ -90,11 +90,9 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                     onUseStyle(style.id);
                   }
                 }}
-                style={{ background: preferences.blackBackground ? "#000000" : style.cardGradient }}
+                style={{ background: style.cardGradient }}
               >
-                {!preferences.blackBackground && (
-                  <div className="film-grain-overlay subtle" aria-hidden="true" />
-                )}
+                <div className="film-grain-overlay subtle" aria-hidden="true" />
 
                 <div className="style-card-top">
                   <button

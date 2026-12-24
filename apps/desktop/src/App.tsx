@@ -457,6 +457,18 @@ export const App: React.FC = () => {
     [showToast, syncClockAnchorFromSnap]
   );
 
+  useEffect(() => {
+    if (!appState.preferences.blackBackground) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        void updatePreferences({ blackBackground: false });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [appState.preferences.blackBackground, updatePreferences]);
+
   const controlMedia = useCallback(
     async (action: "play_pause" | "next" | "previous") => {
       if (action === "play_pause") {
@@ -658,9 +670,8 @@ export const App: React.FC = () => {
     setSelectedStyle(STYLES_CATALOG[nextIdx].id);
   };
 
-  const heroBg = prefs.blackBackground
-    ? "#000000"
-    : prefs.matchAlbumCover && appState.arbitrated.selected
+  const heroBg =
+    prefs.matchAlbumCover && appState.arbitrated.selected
       ? `radial-gradient(circle at 82% 58%, ${appState.palette.glow}88 0%, transparent 46%), radial-gradient(circle at 34% 38%, ${appState.palette.secondary}ee 0%, ${appState.palette.primary}f2 60%, ${appState.palette.tertiary} 100%)`
       : heroStyleDef.heroGradient;
 
@@ -668,17 +679,14 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""} ${prefs.blackBackground ? "is-pitch-black" : ""
-        }`}
+      className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""}`}
       style={
         matteNoiseUrl
           ? ({ "--aurora-matte-url": `url("${matteNoiseUrl}")` } as React.CSSProperties)
           : undefined
       }
     >
-      {!prefs.blackBackground && (
-        <div className="aurora-matte-finish-layer" aria-hidden="true" />
-      )}
+      <div className="aurora-matte-finish-layer" aria-hidden="true" />
       <TopBarPopovers
         activePopover={activePopover}
         setActivePopover={setActivePopover}
@@ -712,8 +720,8 @@ export const App: React.FC = () => {
           style={{ background: heroBg }}
           aria-label="Featured Lyric Style Preview"
         >
-          {!prefs.blackBackground && <div className="film-grain-overlay" aria-hidden="true" />}
-          {!prefs.blackBackground && <div className="hero-bottom-fade" aria-hidden="true" />}
+          <div className="film-grain-overlay" aria-hidden="true" />
+          <div className="hero-bottom-fade" aria-hidden="true" />
 
           {/* Subtle reactive inner rim preview if Border Lighting is enabled */}
           {prefs.borderEnabled && (
