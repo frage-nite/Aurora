@@ -1003,6 +1003,17 @@ html[data-aurora-view="now-playing"] body {
   }
 }
 
+@keyframes auroraGlyphPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.62) rotate(-14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
 .aurora-play-glyph {
   position: relative;
   display: inline-flex;
@@ -1010,37 +1021,10 @@ html[data-aurora-view="now-playing"] body {
   justify-content: center;
 }
 
-.aurora-glyph-pause,
-.aurora-glyph-play {
-  position: absolute;
-  inset: 0;
-  transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.aurora-play-glyph.is-playing .aurora-glyph-pause {
-  opacity: 1;
-  visibility: visible;
-  transform: scale(1) rotate(0deg);
-}
-
-.aurora-play-glyph.is-playing .aurora-glyph-play {
-  opacity: 0;
-  visibility: hidden;
-  transform: scale(0.55) rotate(-18deg);
-}
-
-.aurora-play-glyph.is-paused .aurora-glyph-pause {
-  opacity: 0;
-  visibility: hidden;
-  transform: scale(0.55) rotate(18deg);
-}
-
-.aurora-play-glyph.is-paused .aurora-glyph-play {
-  opacity: 1;
-  visibility: visible;
-  transform: scale(1) rotate(0deg);
+.aurora-glyph-pause-only,
+.aurora-glyph-play-only {
+  display: block;
+  animation: auroraGlyphPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .aurora-pause-bar {

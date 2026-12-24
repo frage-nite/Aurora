@@ -25,10 +25,12 @@ export const NowPlayingWindow: React.FC<NowPlayingWindowProps> = ({
   onControlMedia,
   onSeekMedia,
 }) => {
-  const { arbitrated, lyrics, palette } = appState;
+  const { arbitrated, lyrics, palette, audioFeatures } = appState;
   const session = arbitrated.selected;
   const identity = session?.identity;
-  const isPlaying = session?.timeline.status === "Playing";
+  const isPlaying =
+    session?.timeline.status === "Playing" ||
+    (session?.timeline.status === "Buffering" && audioFeatures.active);
   const [scrubMs, setScrubMs] = useState<number | null>(null);
 
   const activeLine =

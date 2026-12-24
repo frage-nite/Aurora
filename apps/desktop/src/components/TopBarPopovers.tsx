@@ -212,7 +212,9 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   };
 
   const selectedSession = arbitrated.selected;
-  const isPlayingLive = selectedSession?.timeline.status === "Playing";
+  const isPlayingLive =
+    selectedSession?.timeline.status === "Playing" ||
+    (selectedSession?.timeline.status === "Buffering" && audioFeatures.active);
   const trackDurationMs =
     selectedSession?.timeline.durationMs ?? selectedSession?.identity?.durationMs ?? 0;
 

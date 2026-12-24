@@ -473,7 +473,9 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
   const midStop = 50;
 
   const selectedSession = arbitrated.selected;
-  const isPlaying = selectedSession?.timeline.status === "Playing";
+  const isPlaying =
+    selectedSession?.timeline.status === "Playing" ||
+    (selectedSession?.timeline.status === "Buffering" && appState.audioFeatures.active);
   const trackLabel =
     selectedSession?.identity?.title || selectedSession?.playerFamily || "Pitch-Black Stage";
 
