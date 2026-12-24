@@ -465,6 +465,28 @@ export const App: React.FC = () => {
     [showToast]
   );
 
+  const seekMedia = useCallback(
+    async (positionMs: number) => {
+      const clamped = Math.max(0, Math.round(positionMs));
+      const now = performance.now();
+      if (liveClockAnchorRef.current) {
+        liveClockAnchorRef.current = {
+          ...liveClockAnchorRef.current,
+          basePosMs: clamped,
+          receivedPerfMs: now,
+        };
+      }
+      setLivePositionMs(clamped);
+      if (!("__TAURI_INTERNALS__" in window)) return;
+      try {
+        await invoke("seek_media_session", { positionMs: clamped });
+      } catch (err) {
+        showToast(String(err));
+      }
+    },
+    [showToast]
+  );
+
   const refreshSessions = useCallback(async () => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     try {
@@ -576,6 +598,7 @@ export const App: React.FC = () => {
         appState={appState}
         positionMs={livePositionMs}
         onControlMedia={controlMedia}
+        onSeekMedia={seekMedia}
       />
     );
   }
@@ -626,6 +649,8 @@ export const App: React.FC = () => {
         appState={appState}
         onUpdatePrefs={updatePreferences}
         onControlMedia={controlMedia}
+        onSeekMedia={seekMedia}
+        clockAnchorRef={liveClockAnchorRef}
         onRefreshSessions={refreshSessions}
         onRetryLyrics={handleRetryLyrics}
         onImportLrc={handleImportLrc}

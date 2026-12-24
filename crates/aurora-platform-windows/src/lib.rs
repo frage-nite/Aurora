@@ -418,6 +418,41 @@ mod imp {
         res
     }
 
+    pub fn seek_media_session(session_id: &str, position_ms: u64) -> Result<(), String> {
+        let target_app_id = session_id.strip_prefix("gsmtc:").unwrap_or(session_id);
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let res = (|| -> Result<(), String> {
+            let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                .map_err(|e| e.to_string())?
+                .join()
+                .map_err(|e| e.to_string())?;
+            let sessions = manager.GetSessions().map_err(|e| e.to_string())?;
+            let count = sessions.Size().unwrap_or(0);
+            let ticks = (position_ms as i64).saturating_mul(10_000);
+            for idx in 0..count {
+                if let Ok(session) = sessions.GetAt(idx) {
+                    let app_id = session
+                        .SourceAppUserModelId()
+                        .ok()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    if app_id == target_app_id {
+                        let _ = session
+                            .TryChangePlaybackPositionAsync(ticks)
+                            .map_err(|e| e.to_string())?
+                            .join();
+                        return Ok(());
+                    }
+                }
+            }
+            Err("Matching session not found".to_string())
+        })();
+        if com_ok {
+            unsafe { CoUninitialize() };
+        }
+        res
+    }
+
     pub fn set_keep_screen_awake(active: bool) {
         unsafe {
             if active {
@@ -810,6 +845,10 @@ mod imp {
         Err("Windows GSMTC transport is only available on Windows".to_string())
     }
 
+    pub fn seek_media_session(_session_id: &str, _position_ms: u64) -> Result<(), String> {
+        Err("Windows GSMTC seek is only available on Windows".to_string())
+    }
+
     pub fn set_keep_screen_awake(_active: bool) {}
 
     pub fn is_foreground_fullscreen() -> bool {
@@ -848,7 +887,8 @@ mod imp {
 pub use imp::{
     WindowsGsmtcProvider, ensure_window_above_peer, get_cursor_screen_pos,
     is_foreground_fullscreen, is_window_above_peer, list_wasapi_output_sources,
-    run_wasapi_loopback_loop, send_transport_action, set_keep_screen_awake, set_start_at_login,
+    run_wasapi_loopback_loop, seek_media_session, send_transport_action, set_keep_screen_awake,
+    set_start_at_login,
 };
 
 #[cfg(test)]

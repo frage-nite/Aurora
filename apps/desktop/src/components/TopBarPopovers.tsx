@@ -5,8 +5,6 @@ import {
   Check,
   Minus,
   Music,
-  Pause,
-  Play,
   RefreshCw,
   SkipBack,
   SkipForward,
@@ -21,6 +19,16 @@ import {
   SAKURA_BORDER_PRESETS,
   resolveBorderGlowColors,
 } from "../utils/borderColors";
+import { LiveClockAnchor, resolveAnchoredTargetMs } from "../utils/wordSync";
+import { AnimatedPlayIcon } from "./AnimatedPlayIcon";
+
+function formatTimeMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0:00";
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+}
 
 export type ActivePopover =
   | null
@@ -37,6 +45,8 @@ interface TopBarPopoversProps {
   appState: AuroraAppState;
   onUpdatePrefs: (patch: Partial<UserPreferences>) => void;
   onControlMedia: (action: "play_pause" | "next" | "previous") => void;
+  onSeekMedia: (positionMs: number) => void;
+  clockAnchorRef?: React.RefObject<LiveClockAnchor | null>;
   onRefreshSessions: () => void;
   onRetryLyrics: () => void;
   onImportLrc: (content: string) => void;
@@ -157,6 +167,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   appState,
   onUpdatePrefs,
   onControlMedia,
+  onSeekMedia,
+  clockAnchorRef,
   onRefreshSessions,
   onRetryLyrics,
   onImportLrc,
@@ -167,6 +179,8 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   const { preferences: prefs, monitors, arbitrated, palette, audioFeatures, audioSources } =
     appState;
   const [activeColorSlot, setActiveColorSlot] = useState<1 | 2>(1);
+  const [liveTrackPosMs, setLiveTrackPosMs] = useState<number>(0);
+  const [scrubMs, setScrubMs] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -198,6 +212,30 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   };
 
   const selectedSession = arbitrated.selected;
+  const isPlayingLive = selectedSession?.timeline.status === "Playing";
+  const trackDurationMs =
+    selectedSession?.timeline.durationMs ?? selectedSession?.identity?.durationMs ?? 0;
+
+  useEffect(() => {
+    if (activePopover !== "players" || !selectedSession) return;
+    const syncNow = () => {
+      const anchor = clockAnchorRef?.current;
+      const pos = anchor
+        ? resolveAnchoredTargetMs(anchor, performance.now())
+        : selectedSession.timeline.positionMs;
+      setLiveTrackPosMs(pos);
+    };
+    syncNow();
+    if (!isPlayingLive) return;
+    const timer = window.setInterval(syncNow, 180);
+    return () => window.clearInterval(timer);
+  }, [
+    activePopover,
+    selectedSession?.sessionId,
+    selectedSession?.timeline.positionMs,
+    isPlayingLive,
+    clockAnchorRef,
+  ]);
   const sizePct = Math.round(((prefs.lyricSizePercent - 85) / (140 - 85)) * 100);
   const thickPct = Math.round(((prefs.borderThickness - 4) / (36 - 4)) * 100);
   const intensityPct = Math.round(((Math.round(prefs.borderIntensity * 100) - 15) / (100 - 15)) * 100);
@@ -1043,48 +1081,86 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
 
           {selectedSession && (
             <div className="transport-card">
-              {selectedSession.artworkUri && (
-                <img
-                  src={selectedSession.artworkUri}
-                  alt="Cover"
-                  className="transport-art"
-                />
-              )}
-              <div className="transport-meta">
-                <strong>{selectedSession.identity?.title || "Unknown Track"}</strong>
-                <span>
-                  {selectedSession.identity?.artists.join(", ") ||
-                    selectedSession.playerFamily}
-                </span>
+              <div className="transport-top-row">
+                {selectedSession.artworkUri && (
+                  <img
+                    src={selectedSession.artworkUri}
+                    alt="Cover"
+                    className="transport-art"
+                  />
+                )}
+                <div className="transport-meta">
+                  <strong>{selectedSession.identity?.title || "Unknown Track"}</strong>
+                  <span>
+                    {selectedSession.identity?.artists.join(", ") ||
+                      selectedSession.playerFamily}
+                  </span>
+                </div>
+                <div className="transport-controls">
+                  <button
+                    type="button"
+                    onClick={() => onControlMedia("previous")}
+                    title="Previous"
+                  >
+                    <SkipBack size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`play-primary ${isPlayingLive ? "is-playing" : "is-paused"}`}
+                    onClick={() => onControlMedia("play_pause")}
+                    title={isPlayingLive ? "Pause" : "Play"}
+                  >
+                    <AnimatedPlayIcon isPlaying={isPlayingLive} size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onControlMedia("next")}
+                    title="Next"
+                  >
+                    <SkipForward size={15} />
+                  </button>
+                </div>
               </div>
-              <div className="transport-controls">
-                <button
-                  type="button"
-                  onClick={() => onControlMedia("previous")}
-                  title="Previous"
-                >
-                  <SkipBack size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="play-primary"
-                  onClick={() => onControlMedia("play_pause")}
-                  title="Play / Pause"
-                >
-                  {selectedSession.timeline.status === "Playing" ? (
-                    <Pause size={15} />
-                  ) : (
-                    <Play size={15} />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onControlMedia("next")}
-                  title="Next"
-                >
-                  <SkipForward size={15} />
-                </button>
-              </div>
+
+              {trackDurationMs > 0 && (() => {
+                const shownMs = Math.min(
+                  trackDurationMs,
+                  Math.max(0, scrubMs ?? liveTrackPosMs)
+                );
+                const pct = Math.min(100, Math.max(0, (shownMs / trackDurationMs) * 100));
+                return (
+                  <div className="transport-seek-row">
+                    <span className="transport-time">{formatTimeMs(shownMs)}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={trackDurationMs}
+                      step={500}
+                      value={Math.round(shownMs)}
+                      className="transport-seek-slider"
+                      style={{ "--seek-pct": `${pct.toFixed(2)}%` } as React.CSSProperties}
+                      aria-label="Seek track position"
+                      onChange={(e) => {
+                        const nextMs = Number(e.target.value);
+                        setScrubMs(nextMs);
+                      }}
+                      onPointerUp={(e) => {
+                        const nextMs = Number((e.target as HTMLInputElement).value);
+                        setScrubMs(null);
+                        setLiveTrackPosMs(nextMs);
+                        onSeekMedia(nextMs);
+                      }}
+                      onKeyUp={(e) => {
+                        const nextMs = Number((e.target as HTMLInputElement).value);
+                        setScrubMs(null);
+                        setLiveTrackPosMs(nextMs);
+                        onSeekMedia(nextMs);
+                      }}
+                    />
+                    <span className="transport-time">{formatTimeMs(trackDurationMs)}</span>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

@@ -1471,6 +1471,54 @@ async fn control_media_session(
 }
 
 #[tauri::command]
+async fn seek_media_session(
+    app: AppHandle,
+    state: tauri::State<'_, SharedRuntime>,
+    position_ms: u64,
+) -> Result<(), String> {
+    let session_id = {
+        let mut guard = state.lock().await;
+        let now_ms = guard.now_monotonic_ms();
+        let sid = guard
+            .arbitrated
+            .selected
+            .as_ref()
+            .map(|s| s.session_id.clone())
+            .ok_or_else(|| "No active media session to seek".to_string())?;
+        if let Some(anchor) = guard.timeline_anchor.as_mut() {
+            anchor.anchor_pos_ms = position_ms;
+            anchor.anchor_mono_ms = now_ms;
+            anchor.last_gsmtc_pos_ms = position_ms;
+        }
+        if let Some(sel) = guard.arbitrated.selected.as_mut() {
+            sel.timeline.position_ms = position_ms;
+            sel.timeline.sampled_at_monotonic_ms = now_ms;
+        }
+        sid
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        let sid = session_id.clone();
+        tokio::task::spawn_blocking(move || {
+            aurora_platform_windows::seek_media_session(&sid, position_ms)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (session_id, position_ms);
+    }
+
+    refresh_cycle(&app, state.inner()).await;
+    let black_bg = state.lock().await.preferences.black_background;
+    restack_overlay_layers_if_needed(&app, black_bg);
+    Ok(())
+}
+
+#[tauri::command]
 async fn refresh_media_sessions(
     app: AppHandle,
     state: tauri::State<'_, SharedRuntime>,
@@ -1881,6 +1929,7 @@ pub fn run() {
             get_app_state,
             update_preferences,
             control_media_session,
+            seek_media_session,
             refresh_media_sessions,
             set_manual_lrc,
             clear_artwork_cache,

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+import { SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+import { AnimatedPlayIcon } from "./AnimatedPlayIcon";
 import bloomCornerBl from "../assets/bloom_corner_bl.png";
 import { AudioFeatures, AuroraAppState, UserPreferences } from "../types/aurora";
 import { resolveBorderGlowColors } from "../utils/borderColors";
@@ -638,11 +639,11 @@ export const BorderGlowWindow: React.FC<BorderGlowWindowProps> = ({
             </button>
             <button
               type="button"
-              className="black-dock-btn is-primary"
+              className={`black-dock-btn is-primary ${isPlaying ? "is-playing" : "is-paused"}`}
               onClick={() => onControlMedia?.("play_pause")}
               title={isPlaying ? "Pause" : "Play"}
             >
-              {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+              <AnimatedPlayIcon isPlaying={isPlaying} size={13} />
             </button>
             <button
               type="button"
