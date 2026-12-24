@@ -473,7 +473,7 @@ fn ensure_window_above_raw(above_raw: isize, below_raw: isize) {
     }
 }
 
-fn restack_overlay_layers_if_needed(app: &AppHandle, black_background: bool) {
+fn restack_overlay_layers_if_needed(app: &AppHandle, _black_background: bool) {
     let windows = app.webview_windows();
     let border_hwnds: Vec<isize> = windows
         .iter()
@@ -481,23 +481,17 @@ fn restack_overlay_layers_if_needed(app: &AppHandle, black_background: bool) {
         .map(|(_, w)| window_raw_hwnd(w))
         .filter(|&h| h != 0)
         .collect();
-    if border_hwnds.is_empty() {
-        return;
-    }
     let lyrics_hwnds: Vec<isize> = windows
         .iter()
         .filter(|(l, _)| l.starts_with("lyrics-"))
         .map(|(_, w)| window_raw_hwnd(w))
         .filter(|&h| h != 0)
         .collect();
-    // Always keep desktop lyrics strictly above the border / Bloom flowers window
+    // Always keep desktop lyrics strictly above the border / Bloom / pitch-black backdrop window
     for &lh in &lyrics_hwnds {
         for &bh in &border_hwnds {
             ensure_window_above_raw(lh, bh);
         }
-    }
-    if !black_background {
-        return;
     }
     if let Some(np) = windows.get("now-playing") {
         let nh = window_raw_hwnd(np);
@@ -508,10 +502,13 @@ fn restack_overlay_layers_if_needed(app: &AppHandle, black_background: bool) {
             ensure_window_above_raw(nh, lh);
         }
     }
+    // Whenever Aurora's Studio window is open and focused (or visible in pitch-black mode),
+    // keep the desktop lyrics and border/backdrop overlays behind Aurora's Studio window.
     if let Some(main_win) = windows.get("main") {
         let main_visible = main_win.is_visible().unwrap_or(false)
             && !main_win.is_minimized().unwrap_or(false);
-        if main_visible {
+        let main_focused = main_win.is_focused().unwrap_or(false);
+        if main_visible && (_black_background || main_focused) {
             let mh = window_raw_hwnd(main_win);
             for &bh in &border_hwnds {
                 ensure_window_above_raw(mh, bh);
@@ -533,6 +530,7 @@ fn spawn_border_cursor_tracker(
         let mut last_interactive: HashMap<String, bool> = HashMap::new();
         let mut z_check_ticks: u32 = 0;
         let mut prev_esc_down = false;
+        let mut last_main_aot: Option<bool> = None;
         while !exiting.load(Ordering::Relaxed) {
             let active_list = targets
                 .read()
@@ -625,6 +623,27 @@ fn spawn_border_cursor_tracker(
             }
 
             if z_guard_now {
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let main_visible = main_win.is_visible().unwrap_or(false)
+                        && !main_win.is_minimized().unwrap_or(false);
+                    let main_focused = main_win.is_focused().unwrap_or(false);
+                    let want_aot = main_visible && (any_black || main_focused);
+                    if last_main_aot != Some(want_aot) {
+                        last_main_aot = Some(want_aot);
+                        let _ = main_win.set_always_on_top(want_aot);
+                    }
+                    if want_aot {
+                        let mh = window_raw_hwnd(&main_win);
+                        for target in &active_list {
+                            if target.border_hwnd != 0 {
+                                ensure_window_above_raw(mh, target.border_hwnd);
+                            }
+                            if let Some(lh) = target.lyrics_hwnd {
+                                ensure_window_above_raw(mh, lh);
+                            }
+                        }
+                    }
+                }
                 for target in &active_list {
                     if target.black_background && target.border_hwnd != 0 {
                         if let Some(lh) = target.lyrics_hwnd {
@@ -860,11 +879,12 @@ fn sync_windows_for_state(
         }
     }
 
-    // 6. Keep visible Studio window above the pitch-black backdrop while open
+    // 6. Keep Studio window above desktop overlays whenever focused or in pitch-black mode
     if let Some(main_win) = app.get_webview_window("main") {
         let main_visible = main_win.is_visible().unwrap_or(false)
             && !main_win.is_minimized().unwrap_or(false);
-        let _ = main_win.set_always_on_top(prefs.black_background && main_visible);
+        let main_focused = main_win.is_focused().unwrap_or(false);
+        let _ = main_win.set_always_on_top(main_visible && (prefs.black_background || main_focused));
     }
 
     // 7. Enforce real Win32 Z-order (`lyrics-*` > `border-*`) & publish HWND handles
@@ -897,14 +917,14 @@ fn sync_windows_for_state(
     }
 }
 
-fn bring_main_studio_to_front(app: &AppHandle, black_background: bool) {
-    restack_overlay_layers_if_needed(app, black_background);
+fn bring_main_studio_to_front(app: &AppHandle, _black_background: bool) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
-        let _ = win.set_always_on_top(black_background);
+        let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
     }
+    restack_overlay_layers_if_needed(app, _black_background);
 }
 
 #[cfg(not(target_os = "windows"))]
