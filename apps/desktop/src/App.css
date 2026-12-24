@@ -1021,21 +1021,25 @@ html[data-aurora-view="now-playing"] body {
 
 .aurora-play-glyph.is-playing .aurora-glyph-pause {
   opacity: 1;
+  visibility: visible;
   transform: scale(1) rotate(0deg);
 }
 
 .aurora-play-glyph.is-playing .aurora-glyph-play {
   opacity: 0;
+  visibility: hidden;
   transform: scale(0.55) rotate(-18deg);
 }
 
 .aurora-play-glyph.is-paused .aurora-glyph-pause {
   opacity: 0;
+  visibility: hidden;
   transform: scale(0.55) rotate(18deg);
 }
 
 .aurora-play-glyph.is-paused .aurora-glyph-play {
   opacity: 1;
+  visibility: visible;
   transform: scale(1) rotate(0deg);
 }
 

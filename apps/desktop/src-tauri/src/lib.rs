@@ -1464,6 +1464,8 @@ async fn control_media_session(
         let _ = (session_id, action);
     }
 
+    // Give Windows GSMTC a brief moment to flip PlaybackStatus before polling
+    tokio::time::sleep(Duration::from_millis(120)).await;
     refresh_cycle(&app, state.inner()).await;
     let black_bg = state.lock().await.preferences.black_background;
     restack_overlay_layers_if_needed(&app, black_bg);

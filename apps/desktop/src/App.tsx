@@ -455,6 +455,35 @@ export const App: React.FC = () => {
 
   const controlMedia = useCallback(
     async (action: "play_pause" | "next" | "previous") => {
+      if (action === "play_pause") {
+        const now = performance.now();
+        setAppState((prev) => {
+          const sel = prev.arbitrated.selected;
+          if (!sel) return prev;
+          const nextStatus =
+            sel.timeline.status === "Playing" ? "Paused" : "Playing";
+          if (liveClockAnchorRef.current) {
+            liveClockAnchorRef.current = {
+              ...liveClockAnchorRef.current,
+              isPlaying: nextStatus === "Playing",
+              receivedPerfMs: now,
+            };
+          }
+          return {
+            ...prev,
+            arbitrated: {
+              ...prev.arbitrated,
+              selected: {
+                ...sel,
+                timeline: {
+                  ...sel.timeline,
+                  status: nextStatus,
+                },
+              },
+            },
+          };
+        });
+      }
       if (!("__TAURI_INTERNALS__" in window)) return;
       try {
         await invoke("control_media_session", { action });
