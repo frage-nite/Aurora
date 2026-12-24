@@ -385,7 +385,21 @@ export const ShipWallStage: React.FC<ShipWallStageProps> = ({
                 } as React.CSSProperties
               }
             >
-              {row.text}
+              {row.isCutout || staticReveal ? (
+                row.text
+              ) : (
+                <span className="ship-char-mask">
+                  {Array.from(row.text).map((ch, charIdx) => (
+                    <span
+                      key={`${prefix}-w-${row.index}-c-${charIdx}`}
+                      className="ship-char"
+                      style={{ animationDelay: `${charIdx * 22}ms` }}
+                    >
+                      {ch}
+                    </span>
+                  ))}
+                </span>
+              )}
             </span>
           </div>
         </div>

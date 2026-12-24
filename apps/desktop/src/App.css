@@ -1476,22 +1476,29 @@ html[data-aurora-view="now-playing"] body {
 @keyframes auroraShipWordEnter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 92%, 0) scale(0.96);
+    transform: translate3d(0, 14%, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes auroraShipCharMaskRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 115%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0%, 0);
   }
 }
 
 @keyframes auroraShipCutoutPop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 4px, 0) scale(0.93) rotate(var(--cutout-tilt, 0deg));
-  }
-  58% {
-    opacity: 1;
-    transform: translate3d(0, -1px, 0) scale(1.032) rotate(var(--cutout-tilt, 0deg));
+    transform: translate3d(0, 10px, 0) scale(0.95) rotate(var(--cutout-tilt, 0deg));
   }
   100% {
     opacity: 1;
@@ -1506,7 +1513,7 @@ html[data-aurora-view="now-playing"] body {
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -14px, -32px) scale(0.93);
+    transform: translate3d(0, -14px, -32px) scale(0.94);
   }
 }
 
@@ -1676,7 +1683,7 @@ html[data-aurora-view="now-playing"] body {
 }
 
 .ship-line-layer.is-exiting {
-  animation: auroraShipLineExit 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: auroraShipLineExit 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
@@ -1687,24 +1694,39 @@ html[data-aurora-view="now-playing"] body {
   white-space: nowrap;
   will-change: transform, opacity;
   transition:
-    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 210ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ship-word-mask {
-  overflow-y: clip;
+  overflow-y: visible;
   overflow-x: visible;
   padding: 9px 22px;
   margin: -9px -22px;
 }
 
 .ship-word-enter {
-  animation: auroraShipWordEnter 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: auroraShipWordEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .ship-word-enter.is-static {
   animation: none;
+}
+
+.ship-char-mask {
+  display: inline-block;
+  padding-bottom: 0.08em;
+  overflow: hidden;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.ship-char {
+  display: inline-block;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: auroraShipCharMaskRise 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mode-card .ship-word-mask {
@@ -1718,7 +1740,7 @@ html[data-aurora-view="now-playing"] body {
   line-height: 1.02;
   text-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
   backface-visibility: hidden;
-  transition: opacity 210ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ship-cutout-word {
@@ -1727,7 +1749,7 @@ html[data-aurora-view="now-playing"] body {
   text-shadow: none;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
   transform: rotate(var(--cutout-tilt, 0deg));
-  animation: auroraShipCutoutPop 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: auroraShipCutoutPop 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -1737,6 +1759,7 @@ html[data-aurora-view="now-playing"] body {
 
 .ship-wall-stage.is-reduced-motion .ship-word-slot,
 .ship-wall-stage.is-reduced-motion .ship-word-enter,
+.ship-wall-stage.is-reduced-motion .ship-char,
 .ship-wall-stage.is-reduced-motion .ship-cutout-word,
 .ship-wall-stage.is-reduced-motion .ship-line-layer {
   animation: none !important;
@@ -1750,6 +1773,7 @@ html[data-aurora-view="now-playing"] body {
   }
 
   .ship-word-enter,
+  .ship-char,
   .ship-cutout-word,
   .ship-line-layer.is-exiting {
     animation: none !important;
