@@ -14,7 +14,11 @@ import {
   X,
 } from "lucide-react";
 import { FONT_OPTIONS } from "../data/stylesCatalog";
-import { AuroraAppState, UserPreferences } from "../types/aurora";
+import {
+  AuroraAppState,
+  UserPreferences,
+  isPlaybackPlaying,
+} from "../types/aurora";
 import {
   SAKURA_BORDER_PRESETS,
   resolveBorderGlowColors,
@@ -212,9 +216,10 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
   };
 
   const selectedSession = arbitrated.selected;
-  const isPlayingLive =
-    selectedSession?.timeline.status === "Playing" ||
-    (selectedSession?.timeline.status === "Buffering" && audioFeatures.active);
+  const isPlayingLive = isPlaybackPlaying(
+    selectedSession?.timeline.status,
+    audioFeatures.active
+  );
   const trackDurationMs =
     selectedSession?.timeline.durationMs ?? selectedSession?.identity?.durationMs ?? 0;
 
@@ -311,8 +316,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
             <span className="capsule-icon-badge">
               <Music size={15} strokeWidth={1.9} />
               <span
-                className={`badge-dot ${selectedSession?.timeline.status === "Playing" ? "playing" : "idle"
-                  }`}
+                className={`badge-dot ${isPlayingLive ? "playing" : "idle"}`}
               />
             </span>
             <span className="capsule-label">

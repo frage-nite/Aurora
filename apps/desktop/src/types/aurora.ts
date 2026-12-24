@@ -1,4 +1,20 @@
-export type PlaybackStatus = "Playing" | "Paused" | "Buffering" | "Stopped";
+export type PlaybackStatus =
+  | "playing"
+  | "paused"
+  | "buffering"
+  | "stopped"
+  | "Playing"
+  | "Paused"
+  | "Buffering"
+  | "Stopped";
+
+export function isPlaybackPlaying(
+  status?: string | null,
+  audioActive = false
+): boolean {
+  const norm = status?.toLowerCase();
+  return norm === "playing" || (norm === "buffering" && audioActive);
+}
 export type LyricsSyncKind = "WordSynced" | "LineSynced" | "Plain" | "Unavailable";
 
 export type LyricStyleId =

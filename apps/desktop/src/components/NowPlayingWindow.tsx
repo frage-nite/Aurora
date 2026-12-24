@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { SkipBack, SkipForward, Music2 } from "lucide-react";
-import { AuroraAppState } from "../types/aurora";
+import { AuroraAppState, isPlaybackPlaying } from "../types/aurora";
 import { computeActiveFrame } from "../utils/wordSync";
 import { AnimatedPlayIcon } from "./AnimatedPlayIcon";
 
@@ -28,9 +28,10 @@ export const NowPlayingWindow: React.FC<NowPlayingWindowProps> = ({
   const { arbitrated, lyrics, palette, audioFeatures } = appState;
   const session = arbitrated.selected;
   const identity = session?.identity;
-  const isPlaying =
-    session?.timeline.status === "Playing" ||
-    (session?.timeline.status === "Buffering" && audioFeatures.active);
+  const isPlaying = isPlaybackPlaying(
+    session?.timeline.status,
+    audioFeatures.active
+  );
   const [scrubMs, setScrubMs] = useState<number | null>(null);
 
   const activeLine =

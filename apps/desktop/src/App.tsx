@@ -15,6 +15,7 @@ import {
   LyricStyleId,
   PaletteTokens,
   UserPreferences,
+  isPlaybackPlaying,
 } from "./types/aurora";
 import {
   LiveClockAnchor,
@@ -283,7 +284,10 @@ export const App: React.FC = () => {
       trackKey,
       basePosMs: sel.timeline.positionMs,
       receivedPerfMs: perfNow,
-      isPlaying: sel.timeline.status === "Playing",
+      isPlaying: isPlaybackPlaying(
+        sel.timeline.status,
+        snap.audioFeatures.active
+      ),
       playbackRate: sel.timeline.playbackRate > 0 ? sel.timeline.playbackRate : 1,
       durationMs: sel.timeline.durationMs ?? sel.identity?.durationMs ?? null,
       offsetMs: snap.preferences.lyricOffsetMs,
@@ -460,12 +464,15 @@ export const App: React.FC = () => {
         setAppState((prev) => {
           const sel = prev.arbitrated.selected;
           if (!sel) return prev;
-          const nextStatus =
-            sel.timeline.status === "Playing" ? "Paused" : "Playing";
+          const currentlyPlaying = isPlaybackPlaying(
+            sel.timeline.status,
+            prev.audioFeatures.active
+          );
+          const nextStatus = currentlyPlaying ? "paused" : "playing";
           if (liveClockAnchorRef.current) {
             liveClockAnchorRef.current = {
               ...liveClockAnchorRef.current,
-              isPlaying: nextStatus === "Playing",
+              isPlaying: !currentlyPlaying,
               receivedPerfMs: now,
             };
           }

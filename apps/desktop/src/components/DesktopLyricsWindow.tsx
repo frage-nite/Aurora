@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AudioFeatures, AuroraAppState, LyricStyleId } from "../types/aurora";
+import {
+  AudioFeatures,
+  AuroraAppState,
+  LyricStyleId,
+  isPlaybackPlaying,
+} from "../types/aurora";
 import {
   LiveClockAnchor,
   resolveAnchoredTargetMs,
@@ -97,10 +102,14 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
     const liveSyncPosMs = clockAnchorRef?.current
       ? resolveAnchoredTargetMs(clockAnchorRef.current, performance.now())
       : positionMs;
+    const isPlayingLive = isPlaybackPlaying(
+      selectedSession.timeline.status,
+      audioFeatures.active
+    );
     return (
       <main
         className="desktop-lyrics-overlay"
-        data-playing={selectedSession.timeline.status === "Playing"}
+        data-playing={isPlayingLive}
         data-bloom-backdrop={styleId === "web" ? bloomBackdropTone : undefined}
       >
         <RenderErrorBoundary
@@ -115,7 +124,7 @@ export const DesktopLyricsWindow: React.FC<DesktopLyricsWindowProps> = ({
             audioFeatures={audioFeatures}
             mode="overlay"
             reducedMotion={prefs.pauseAnimations || prefs.reducedMotionOverride}
-            isPlaying={selectedSession.timeline.status === "Playing"}
+            isPlaying={isPlayingLive}
             playbackRate={
               selectedSession.timeline.playbackRate > 0
                 ? selectedSession.timeline.playbackRate

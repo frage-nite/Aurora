@@ -1,4 +1,9 @@
-import { LyricsDocument, LyricsLine, MediaTimeline } from "../types/aurora";
+import {
+  LyricsDocument,
+  LyricsLine,
+  MediaTimeline,
+  isPlaybackPlaying,
+} from "../types/aurora";
 
 export interface TimedWord {
   index: number;
@@ -86,7 +91,7 @@ export function estimatePositionMs(
     return 0;
   }
   const base = timeline.positionMs;
-  if (timeline.status !== "Playing") {
+  if (!isPlaybackPlaying(timeline.status)) {
     return Math.max(0, base + offsetMs);
   }
   const reference = Math.max(timeline.sampledAtMonotonicMs, emittedAtMonotonicMs);
