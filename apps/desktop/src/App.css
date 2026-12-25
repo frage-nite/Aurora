@@ -163,9 +163,9 @@ html[data-aurora-view="now-playing"] body {
 .topbar-center-pills {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 52px;
-  padding: 5px 8px;
+  gap: 4px;
+  height: 49px;
+  padding: 4px 7px;
   border-radius: 999px;
   background: rgba(18, 22, 28, 0.48);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -179,13 +179,13 @@ html[data-aurora-view="now-playing"] body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 40px;
-  padding: 0 21px;
+  height: 38px;
+  padding: 0 19px;
   border-radius: 999px;
   border: none;
   background: transparent;
   color: rgba(255, 255, 255, 0.84);
-  font-size: 14.5px;
+  font-size: 14.2px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 150ms var(--ease-out-ui), color 150ms var(--ease-out-ui),
@@ -218,9 +218,9 @@ html[data-aurora-view="now-playing"] body {
 .topbar-utility-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 52px;
-  padding: 0 16px;
+  gap: 8px;
+  height: 49px;
+  padding: 0 15px;
   border-radius: 999px;
   background: rgba(18, 22, 28, 0.48);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -233,7 +233,7 @@ html[data-aurora-view="now-playing"] body {
 
 .topbar-capsule-btn {
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: 13.25px;
   font-weight: 500;
   transition: background-color 150ms var(--ease-out-ui), transform 150ms var(--ease-out-ui);
 }
