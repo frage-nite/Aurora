@@ -87,7 +87,7 @@ export function computeGlyphDrumLayout(
       ? clamp(sizeScale, 0.72, 1.18)
       : mode === "card"
         ? 0.96
-        : clamp(sizeScale, 0.72, 1.35);
+        : clamp(sizeScale, 0.72, 2.0);
 
   const lensHalfHPx =
     mode === "card"

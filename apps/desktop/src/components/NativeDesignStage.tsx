@@ -254,7 +254,7 @@ export const NativeDesignStage: React.FC<NativeDesignStageProps> = ({
   const nowTime = getCached24hClock();
   const isStatic = reducedMotion || staticCard;
   const sizeScale =
-    mode === "card" ? 0.5 : Math.min(1.22, (preferences.lyricSizePercent || 100) / 100);
+    mode === "card" ? 0.5 : Math.min(2.0, (preferences.lyricSizePercent || 100) / 100);
   const bubbleFontRem = (mode === "card" ? 1.12 : 1.18) * sizeScale;
 
   // Hide timestamp softly once the rolling stack fills to 3+ messages (like Verci)

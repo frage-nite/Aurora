@@ -243,7 +243,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
     isPlayingLive,
     clockAnchorRef,
   ]);
-  const sizePct = Math.round(((prefs.lyricSizePercent - 85) / (140 - 85)) * 100);
+  const sizePct = Math.round(((prefs.lyricSizePercent - 85) / (200 - 85)) * 100);
   const thickPct = Math.round(((prefs.borderThickness - 4) / (36 - 4)) * 100);
   const intensityPct = Math.round(((Math.round(prefs.borderIntensity * 100) - 15) / (100 - 15)) * 100);
 
@@ -399,7 +399,7 @@ export const TopBarPopovers: React.FC<TopBarPopoversProps> = ({
               type="range"
               className="verci-slider"
               min={85}
-              max={140}
+              max={200}
               step={1}
               value={prefs.lyricSizePercent}
               style={{ "--val": `${sizePct}%` } as React.CSSProperties}
