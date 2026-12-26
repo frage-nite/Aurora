@@ -36,13 +36,18 @@ A quiet, matte-grained Windows companion that listens to what you play and lets 
 
 | PopLens | Botanica |
 | :---: | :---: |
-| *A tight three-word lens paired with custom glossy icons matched to the height of the type.* | *Key words that take root and bloom in ink and crimson petals as each phrase unfolds.* |
+| *A tight three-word lens paired with pure white 2D vector icons matched to the height of the type.* | *Key words that take root and bloom in ink and crimson petals as each phrase unfolds.* |
 | ![Aurora PopLens Live Icons](docs/screenshots/hero-poplens.png) | ![Aurora Botanica Scene](docs/screenshots/hero-botanica.png) |
 
 | Parallax | Cipher |
 | :---: | :---: |
 | *Words land one by one on a wall that drifts softly in 3D space.* | *Typed code fragments paired with luminous inline symbols and a blinking red cursor.* |
 | ![Aurora Parallax 3D Wall](docs/screenshots/hero-parallax.png) | ![Aurora Cipher Scene](docs/screenshots/hero-cipher.png) |
+
+| Emblem | Syntax |
+| :---: | :---: |
+| *A centered stack pairing every recognized keyword with crisp pure white 2D silhouettes.* | *Each lyric typed out as live code under a blinking red cursor.* |
+| ![Aurora Emblem Scene](docs/screenshots/hero-emblem.png) | ![Aurora Syntax Scene](docs/screenshots/hero-syntax.png) |
 
 ---
 
@@ -53,8 +58,8 @@ A quiet, matte-grained Windows companion that listens to what you play and lets 
   - *Kinetic type:* `Parallax` · `PopLens` · `Optica` · `Emblem`
   - *Motion scenes:* `Syntax` · `Cipher` · `Botanica` · `Petalwire` · `Side B`
   - *Phone screens:* `Thread`
-- **Custom Glossy Multilingual Emoji Pack** — Handcrafted gradient SVG emojis tuned to **English**, **Hindi**, **Punjabi**, **Japanese**, and **Korean**, scaled 1:1 with the typography.
-- **Ambient Desktop Presence** — Frameless, matte-grain single-instance window with floating click-through overlays, a compact `Now Playing` card, and reactive 4-edge screen-border lighting (`Music Sync`, `Ambient Drift`, `Breathing`, `Static`).
+- **Pure White 2D Multilingual Emoji Pack** — SF-Symbols-inspired pure white (`#ffffff`) 2D vector silhouettes with negative-space cutouts tuned to **English**, **Hindi**, **Punjabi**, **Japanese**, and **Korean**, scaled 1:1 with the typography.
+- **Ambient Desktop Presence** — Frameless, matte-grain single-instance window with `85%–200%` lyric text scaling, floating click-through overlays (kept cleanly behind the Studio window when open), a compact `Now Playing` card, pitch-black display mode (`Esc` to exit), and reactive 4-edge screen-border lighting (`Music Sync`, `Ambient Drift`, `Breathing`, `Static`).
 - **Gentle on Your Machine & Privacy** — Zero listening history saved; opt-in WASAPI audio loopback lives strictly in memory. Idle style cards rest at zero background loops.
 
 <br />
