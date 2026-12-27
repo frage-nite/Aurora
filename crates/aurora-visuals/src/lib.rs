@@ -336,17 +336,17 @@ impl AudioFeatureSmoother {
         let transient = ((rms - self.rms_avg) * 4.5).clamp(0.0, 1.0);
         let beat_pulse = (self.current.beat_pulse * 0.72).max(transient);
 
-        self.current = AudioFeatures {
-            active: true,
-            source_name: incoming.source_name.clone(),
-            rms,
-            peak: lerp(self.current.peak, incoming.peak),
-            low: lerp(self.current.low, incoming.low),
-            mid: lerp(self.current.mid, incoming.mid),
-            high: lerp(self.current.high, incoming.high),
-            beat_pulse,
-            sampled_at_ms: incoming.sampled_at_ms,
-        };
+        self.current.active = true;
+        if self.current.source_name != incoming.source_name {
+            self.current.source_name = incoming.source_name.clone();
+        }
+        self.current.rms = rms;
+        self.current.peak = lerp(self.current.peak, incoming.peak);
+        self.current.low = lerp(self.current.low, incoming.low);
+        self.current.mid = lerp(self.current.mid, incoming.mid);
+        self.current.high = lerp(self.current.high, incoming.high);
+        self.current.beat_pulse = beat_pulse;
+        self.current.sampled_at_ms = incoming.sampled_at_ms;
         self.current.clone()
     }
 }

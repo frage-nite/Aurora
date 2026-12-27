@@ -14,8 +14,9 @@ mod imp {
         MediaTimeline, PlaybackStatus, SessionCapabilities, TrackIdentity, classify_player_family,
         normalize_text,
     };
+    use std::collections::HashMap;
     use std::sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     };
     use std::time::Duration;
@@ -56,6 +57,65 @@ mod imp {
     use windows::core::{PCWSTR, PWSTR};
 
     const MAX_THUMBNAIL_BYTES: u32 = 2 * 1024 * 1024;
+    const MAX_THUMB_CACHE_ENTRIES: usize = 16;
+
+    #[derive(Clone)]
+    struct CachedThumbnail {
+        title: String,
+        artist: String,
+        album: Option<String>,
+        artwork_uri: Option<String>,
+        polls_since_refresh: u8,
+    }
+
+    fn thumbnail_cache() -> &'static Mutex<HashMap<String, CachedThumbnail>> {
+        static CACHE: OnceLock<Mutex<HashMap<String, CachedThumbnail>>> = OnceLock::new();
+        CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub(super) fn resolve_cached_thumbnail<F>(
+        session_key: &str,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        fetch: F,
+    ) -> Option<String>
+    where
+        F: FnOnce() -> Option<String>,
+    {
+        if let Ok(mut guard) = thumbnail_cache().lock() {
+            if let Some(entry) = guard.get_mut(session_key) {
+                let same_track = entry.title == title
+                    && entry.artist == artist
+                    && entry.album.as_deref() == album;
+                let has_identity = !title.is_empty() || !artist.is_empty();
+                if same_track && (has_identity || entry.polls_since_refresh < 20) {
+                    entry.polls_since_refresh = entry.polls_since_refresh.saturating_add(1);
+                    return entry.artwork_uri.clone();
+                }
+            }
+        }
+
+        let fresh = fetch();
+        if let Ok(mut guard) = thumbnail_cache().lock() {
+            if guard.len() >= MAX_THUMB_CACHE_ENTRIES && !guard.contains_key(session_key) {
+                if let Some(oldest_key) = guard.keys().next().cloned() {
+                    guard.remove(&oldest_key);
+                }
+            }
+            guard.insert(
+                session_key.to_string(),
+                CachedThumbnail {
+                    title: title.to_string(),
+                    artist: artist.to_string(),
+                    album: album.map(ToString::to_string),
+                    artwork_uri: fresh.clone(),
+                    polls_since_refresh: 0,
+                },
+            );
+        }
+        fresh
+    }
 
     fn encode_base64(bytes: &[u8]) -> String {
         const TABLE: &[u8; 64] =
@@ -264,10 +324,13 @@ mod imp {
                 .map(|s| s.to_string().trim().to_string())
                 .filter(|s| !s.is_empty());
 
-            let thumb_uri = mp
-                .Thumbnail()
-                .ok()
-                .and_then(|t| read_thumbnail_data_uri(&t));
+            let thumb_uri = resolve_cached_thumbnail(
+                &app_id,
+                &title,
+                &artist,
+                album.as_deref(),
+                || mp.Thumbnail().ok().and_then(|t| read_thumbnail_data_uri(&t)),
+            );
 
             let id = if title.is_empty() && artist.is_empty() {
                 None
@@ -806,7 +869,7 @@ mod imp {
                     seq = seq.saturating_add(16);
                     on_features(AudioFeatures {
                         active: true,
-                        source_name: Some("WASAPI Loopback".to_string()),
+                        source_name: None,
                         rms,
                         peak,
                         low: (rms * 1.15).clamp(0.0, 1.0),
@@ -956,5 +1019,27 @@ mod tests {
         let _ = get_cursor_screen_pos();
         assert!(is_window_above_peer(0, 0));
         assert!(is_window_above_peer(42, 42));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn thumbnail_cache_reuses_unchanged_track_and_invalidates_on_change() {
+        let mut fetches = 0usize;
+        let first = imp::resolve_cached_thumbnail("test-session-1", "Song A", "Artist A", None, || {
+            fetches += 1;
+            Some("data:image/png;base64,AAA".to_string())
+        });
+        let second = imp::resolve_cached_thumbnail("test-session-1", "Song A", "Artist A", None, || {
+            fetches += 1;
+            Some("data:image/png;base64,BBB".to_string())
+        });
+        let third = imp::resolve_cached_thumbnail("test-session-1", "Song B", "Artist A", None, || {
+            fetches += 1;
+            Some("data:image/png;base64,CCC".to_string())
+        });
+        assert_eq!(fetches, 2);
+        assert_eq!(first.as_deref(), Some("data:image/png;base64,AAA"));
+        assert_eq!(second.as_deref(), Some("data:image/png;base64,AAA"));
+        assert_eq!(third.as_deref(), Some("data:image/png;base64,CCC"));
     }
 }

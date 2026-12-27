@@ -30,7 +30,7 @@ struct BorderCursorEvent {
     active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorDescriptor {
     pub id: String,
@@ -88,6 +88,17 @@ struct TimelineAnchor {
     was_playing: bool,
 }
 
+const MAX_MEMORY_CACHE_ENTRIES: usize = 96;
+
+fn insert_bounded_cache<V>(map: &mut HashMap<String, V>, key: String, value: V) {
+    if map.len() >= MAX_MEMORY_CACHE_ENTRIES && !map.contains_key(&key) {
+        if let Some(evict_key) = map.keys().next().cloned() {
+            map.remove(&evict_key);
+        }
+    }
+    map.insert(key, value);
+}
+
 struct BackendRuntime {
     start_instant: Instant,
     arbitrated: ArbitratedSession,
@@ -99,6 +110,9 @@ struct BackendRuntime {
     palette: PaletteTokens,
     palette_cache: HashMap<String, PaletteTokens>,
     palette_in_flight: HashSet<String>,
+    active_art_key: Option<String>,
+    last_emitted_state_hash: u64,
+    monitor_poll_tick: u8,
     audio_features: AudioFeatures,
     audio_smoother: AudioFeatureSmoother,
     preferences: UserPreferences,
@@ -147,7 +161,7 @@ struct BorderTargetState {
 }
 
 type SharedRuntime = Arc<Mutex<BackendRuntime>>;
-type ActiveBorderTargets = Arc<std::sync::RwLock<Vec<BorderTargetState>>>;
+type ActiveBorderTargets = Arc<std::sync::RwLock<Arc<Vec<BorderTargetState>>>>;
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -534,8 +548,8 @@ fn spawn_border_cursor_tracker(
         while !exiting.load(Ordering::Relaxed) {
             let active_list = targets
                 .read()
-                .map(|g| g.clone())
-                .unwrap_or_default();
+                .map(|g| Arc::clone(&*g))
+                .unwrap_or_else(|_| Arc::new(Vec::new()));
 
             last_sent.retain(|label, _| active_list.iter().any(|t| t.label == *label));
             last_interactive.retain(|label, _| active_list.iter().any(|t| t.label == *label));
@@ -577,8 +591,9 @@ fn spawn_border_cursor_tracker(
             z_check_ticks = z_check_ticks.wrapping_add(1);
             let mut z_guard_now = z_check_ticks % 5 == 0;
 
+            let mut any_near_edge = false;
             if let Some((cx, cy)) = get_global_cursor_pos() {
-                for target in &active_list {
+                for target in active_list.iter() {
                     let m = &target.monitor;
                     let evt = compute_border_cursor_event(
                         cx,
@@ -592,6 +607,14 @@ fn spawn_border_cursor_tracker(
                     let scale = if m.scale_factor > 0.25 { m.scale_factor } else { 1.0 };
                     let css_w = (m.width.max(320) as f64) / scale;
                     let css_h = (m.height.max(240) as f64) / scale;
+                    let near_edge = evt.active
+                        && (evt.x <= 240.0
+                            || evt.y <= 240.0
+                            || evt.x >= css_w - 240.0
+                            || evt.y >= css_h - 240.0);
+                    if near_edge {
+                        any_near_edge = true;
+                    }
                     let wants_interactive = target.black_background
                         && evt.active
                         && is_cursor_in_black_dock(evt.x, evt.y, css_w, css_h);
@@ -606,17 +629,27 @@ fn spawn_border_cursor_tracker(
                         }
                     }
 
-                    let next_key = if evt.active {
+                    let should_track = target.black_background || near_edge;
+                    let next_key = if evt.active && should_track {
                         (cx, cy, true)
                     } else {
                         (0, 0, false)
                     };
                     if last_sent.get(&target.label).copied() != Some(next_key) {
                         last_sent.insert(target.label.clone(), next_key);
+                        let payload = if next_key.2 {
+                            evt
+                        } else {
+                            BorderCursorEvent {
+                                x: -999.0,
+                                y: -999.0,
+                                active: false,
+                            }
+                        };
                         let _ = app.emit_to(
                             EventTarget::webview_window(target.label.clone()),
                             "aurora://border-cursor",
-                            evt,
+                            payload,
                         );
                     }
                 }
@@ -634,7 +667,7 @@ fn spawn_border_cursor_tracker(
                     }
                     if want_aot {
                         let mh = window_raw_hwnd(&main_win);
-                        for target in &active_list {
+                        for target in active_list.iter() {
                             if target.border_hwnd != 0 {
                                 ensure_window_above_raw(mh, target.border_hwnd);
                             }
@@ -644,7 +677,7 @@ fn spawn_border_cursor_tracker(
                         }
                     }
                 }
-                for target in &active_list {
+                for target in active_list.iter() {
                     if target.black_background && target.border_hwnd != 0 {
                         if let Some(lh) = target.lyrics_hwnd {
                             ensure_window_above_raw(lh, target.border_hwnd);
@@ -656,7 +689,8 @@ fn spawn_border_cursor_tracker(
                 }
             }
 
-            std::thread::sleep(Duration::from_millis(16));
+            let sleep_ms = if any_black || any_near_edge { 16 } else { 48 };
+            std::thread::sleep(Duration::from_millis(sleep_ms));
         }
     });
 }
@@ -907,7 +941,7 @@ fn sync_windows_for_state(
     }
     if let Some(targets_state) = app.try_state::<ActiveBorderTargets>() {
         if let Ok(mut guard) = targets_state.write() {
-            *guard = active_border_targets;
+            *guard = Arc::new(active_border_targets);
         }
     }
 
@@ -968,12 +1002,20 @@ async fn ensure_audio_loop_state_inner(
             #[cfg(target_os = "windows")]
             {
                 let mut last_emit = Instant::now();
+                let mut was_silent = false;
                 let _ = aurora_platform_windows::run_wasapi_loopback_loop(stop_flag, |feat| {
                     if let Ok(mut rt) = state_bg.try_lock() {
                         let smoothed = rt.audio_smoother.smooth(&feat);
+                        let is_silent = smoothed.rms < 1e-4
+                            && smoothed.peak < 1e-4
+                            && smoothed.beat_pulse < 1e-4;
                         rt.audio_features = smoothed.clone();
+                        if is_silent && was_silent {
+                            return;
+                        }
                         if last_emit.elapsed() >= Duration::from_micros(16_667) {
                             last_emit = Instant::now();
+                            was_silent = is_silent;
                             let _ = app_bg.emit("aurora://audio", smoothed);
                         }
                     }
@@ -1043,9 +1085,7 @@ fn spawn_artwork_palette_task(
         let snapshot = {
             let mut guard = state.lock().await;
             guard.palette_in_flight.remove(&cache_key);
-            guard
-                .palette_cache
-                .insert(cache_key.clone(), extracted_palette.clone());
+            insert_bounded_cache(&mut guard.palette_cache, cache_key.clone(), extracted_palette.clone());
             if guard
                 .arbitrated
                 .selected
@@ -1054,6 +1094,7 @@ fn spawn_artwork_palette_task(
                 == Some(&artwork_uri)
             {
                 guard.palette = extracted_palette;
+                guard.active_art_key = Some(cache_key);
             }
             guard.snapshot()
         };
@@ -1061,12 +1102,21 @@ fn spawn_artwork_palette_task(
     });
 }
 
+fn shared_http_client() -> Option<&'static reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(6))
+                .user_agent("Aurora/1.0.0")
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
 async fn reqwest_fetch_bytes(url: &str) -> Option<Vec<u8>> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .user_agent("Aurora/1.0.0")
-        .build()
-        .ok()?;
+    let client = shared_http_client()?;
     let resp = client.get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
@@ -1121,7 +1171,7 @@ fn spawn_lyrics_lookup_task(app: AppHandle, state: SharedRuntime, identity: Trac
                     doc.lines.len()
                 ));
                 if doc.kind != LyricsSyncKind::Unavailable {
-                    guard.lyrics_cache.insert(track_key.clone(), doc.clone());
+                    insert_bounded_cache(&mut guard.lyrics_cache, track_key.clone(), doc.clone());
                 }
                 let active_key = guard
                     .arbitrated
@@ -1148,10 +1198,72 @@ fn stable_uri_hash(s: &str) -> u64 {
     h
 }
 
+fn compute_runtime_state_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rt.fullscreen_paused.hash(&mut h);
+    rt.lyrics_loading.hash(&mut h);
+    rt.runtime_notice.hash(&mut h);
+    rt.monitors.len().hash(&mut h);
+    for m in &rt.monitors {
+        m.id.hash(&mut h);
+        m.width.hash(&mut h);
+        m.height.hash(&mut h);
+        m.x.hash(&mut h);
+        m.y.hash(&mut h);
+    }
+    rt.palette.primary.hash(&mut h);
+    rt.palette.glow.hash(&mut h);
+    rt.palette.accent.hash(&mut h);
+    rt.preferences.lyric_style.hash(&mut h);
+    rt.preferences.lyric_size_percent.hash(&mut h);
+    rt.preferences.lyric_font.hash(&mut h);
+    rt.preferences.show_desktop_lyrics.hash(&mut h);
+    rt.preferences.black_background.hash(&mut h);
+    rt.preferences.border_enabled.hash(&mut h);
+    rt.preferences.border_animation.hash(&mut h);
+    rt.preferences.border_intensity.to_bits().hash(&mut h);
+    rt.preferences.border_thickness.hash(&mut h);
+    rt.preferences.lyric_offset_ms.hash(&mut h);
+    rt.preferences.pause_animations.hash(&mut h);
+    rt.preferences.reduced_motion_override.hash(&mut h);
+    rt.preferences.audio_analysis_enabled.hash(&mut h);
+    if let Some(doc) = &rt.lyrics {
+        doc.track_key.hash(&mut h);
+        doc.retrieved_at_ms.hash(&mut h);
+        doc.lines.len().hash(&mut h);
+    }
+    rt.arbitrated.all_sessions.len().hash(&mut h);
+    for s in &rt.arbitrated.all_sessions {
+        s.session_id.hash(&mut h);
+        (s.timeline.status as u8).hash(&mut h);
+        if let Some(id) = &s.identity {
+            id.title.hash(&mut h);
+            id.artists.hash(&mut h);
+        }
+    }
+    if let Some(sel) = &rt.arbitrated.selected {
+        sel.session_id.hash(&mut h);
+        (sel.timeline.status as u8).hash(&mut h);
+        sel.timeline.playback_rate.to_bits().hash(&mut h);
+        sel.timeline.duration_ms.hash(&mut h);
+        sel.capabilities.has_artwork.hash(&mut h);
+        // Only include position_ms in state hash when actively playing/buffering so paused/idle skips IPC
+        if sel.timeline.status == PlaybackStatus::Playing
+            || sel.timeline.status == PlaybackStatus::Buffering
+        {
+            sel.timeline.position_ms.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
-    let now_ms = {
-        let guard = state.lock().await;
-        guard.now_monotonic_ms()
+    let (now_ms, should_detect_monitors) = {
+        let mut guard = state.lock().await;
+        guard.monitor_poll_tick = guard.monitor_poll_tick.wrapping_add(1);
+        let detect = guard.monitors.is_empty() || guard.monitor_poll_tick % 8 == 1;
+        (guard.now_monotonic_ms(), detect)
     };
 
     let sessions = tokio::task::spawn_blocking(move || poll_platform_sessions(now_ms))
@@ -1164,7 +1276,11 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
         .await
         .unwrap_or(false);
 
-    let monitors = detect_monitors(app);
+    let monitors = if should_detect_monitors {
+        Some(detect_monitors(app))
+    } else {
+        None
+    };
 
     let mut pending_lyrics: Option<TrackIdentity> = None;
     let mut pending_artwork: Option<(String, String)> = None;
@@ -1267,7 +1383,12 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
         let next_fs = guard.preferences.pause_on_fullscreen && is_fullscreen;
 
         guard.arbitrated = new_arbitrated;
-        guard.monitors = monitors.clone();
+        if let Some(m) = monitors.as_ref() {
+            if guard.monitors != *m {
+                guard.monitors = m.clone();
+                overlay_sync_needed = true;
+            }
+        }
         guard.fullscreen_paused = next_fs;
         if prev_fs != next_fs {
             overlay_sync_needed = true;
@@ -1276,13 +1397,15 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
         if let Some(selected) = guard.arbitrated.selected.clone() {
             if let Some(identity) = selected.identity.clone() {
                 let key = build_track_key(&identity);
-                if let Some(cached_doc) = guard.lyrics_cache.get(&key).cloned() {
-                    guard.lyrics = Some(cached_doc);
-                    guard.lyrics_loading = false;
-                } else if guard.preferences.remote_lyrics_enabled
-                    && !guard.lyrics_in_flight.contains(&key)
-                {
-                    if guard.lyrics.as_ref().map(|d| d.track_key.as_str()) != Some(&key) {
+                let already_loaded =
+                    guard.lyrics.as_ref().map(|d| d.track_key.as_str()) == Some(&key);
+                if !already_loaded {
+                    if let Some(cached_doc) = guard.lyrics_cache.get(&key).cloned() {
+                        guard.lyrics = Some(cached_doc);
+                        guard.lyrics_loading = false;
+                    } else if guard.preferences.remote_lyrics_enabled
+                        && !guard.lyrics_in_flight.contains(&key)
+                    {
                         guard.lyrics = None;
                         guard.lyrics_loading = true;
                         guard.lyrics_in_flight.insert(key.clone());
@@ -1301,26 +1424,48 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
                     .map(build_track_key)
                     .unwrap_or_else(|| selected.session_id.clone());
                 let art_key = format!("art-{}-{:x}", base_key, stable_uri_hash(&uri));
-                if let Some(pal) = guard.palette_cache.get(&art_key).cloned() {
-                    guard.palette = pal;
-                } else if !guard.palette_in_flight.contains(&art_key) {
-                    guard.palette_in_flight.insert(art_key.clone());
-                    pending_artwork = Some((uri, art_key));
+                if guard.active_art_key.as_deref() != Some(art_key.as_str()) {
+                    if let Some(pal) = guard.palette_cache.get(&art_key).cloned() {
+                        guard.palette = pal;
+                        guard.active_art_key = Some(art_key);
+                    } else if !guard.palette_in_flight.contains(&art_key) {
+                        guard.palette_in_flight.insert(art_key.clone());
+                        pending_artwork = Some((uri, art_key));
+                    }
                 }
-            } else {
+            } else if guard.active_art_key.is_some() {
                 guard.palette = PaletteTokens::default();
+                guard.active_art_key = None;
             }
         } else {
             guard.lyrics = None;
             guard.lyrics_loading = false;
-            guard.palette = PaletteTokens::default();
+            if guard.active_art_key.is_some() {
+                guard.palette = PaletteTokens::default();
+                guard.active_art_key = None;
+            }
         }
 
-        (guard.snapshot(), guard.preferences.clone())
+        let state_hash = compute_runtime_state_hash(&guard);
+        let should_emit = state_hash != guard.last_emitted_state_hash;
+        if should_emit {
+            guard.last_emitted_state_hash = state_hash;
+        }
+        let snap = if should_emit {
+            Some(guard.snapshot())
+        } else {
+            None
+        };
+        let sync_args = if overlay_sync_needed {
+            Some((guard.preferences.clone(), guard.monitors.clone(), guard.fullscreen_paused))
+        } else {
+            None
+        };
+        (snap, sync_args)
     };
 
-    if overlay_sync_needed {
-        sync_windows_for_state(app, &snapshot.1, &monitors, snapshot.0.fullscreen_paused);
+    if let Some((prefs_sync, monitors_sync, fs_sync)) = snapshot.1 {
+        sync_windows_for_state(app, &prefs_sync, &monitors_sync, fs_sync);
     }
 
     if let Some(id) = pending_lyrics {
@@ -1330,7 +1475,9 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
         spawn_artwork_palette_task(app.clone(), state.clone(), uri, art_key);
     }
 
-    emit_state(app, snapshot.0);
+    if let Some(snap) = snapshot.0 {
+        emit_state(app, snap);
+    }
 }
 
 #[tauri::command]
@@ -1608,7 +1755,7 @@ async fn set_manual_lrc(
             Some("Imported local .lrc file".to_string()),
             now_epoch_ms(),
         );
-        guard.lyrics_cache.insert(track_key, doc.clone());
+        insert_bounded_cache(&mut guard.lyrics_cache, track_key, doc.clone());
         guard.lyrics = Some(doc);
         guard.lyrics_loading = false;
         guard.snapshot()
@@ -1897,6 +2044,9 @@ pub fn run() {
         palette: PaletteTokens::default(),
         palette_cache: HashMap::new(),
         palette_in_flight: HashSet::new(),
+        active_art_key: None,
+        last_emitted_state_hash: 0,
+        monitor_poll_tick: 0,
         audio_features: AudioFeatures::default(),
         audio_smoother: AudioFeatureSmoother::default(),
         preferences: prefs,
@@ -1913,7 +2063,7 @@ pub fn run() {
 
     let runtime_setup = runtime.clone();
     let runtime_close = runtime.clone();
-    let active_border_targets: ActiveBorderTargets = Arc::new(std::sync::RwLock::new(Vec::new()));
+    let active_border_targets: ActiveBorderTargets = Arc::new(std::sync::RwLock::new(Arc::new(Vec::new())));
     let targets_setup = active_border_targets.clone();
 
     tauri::Builder::default()
@@ -1947,8 +2097,9 @@ pub fn run() {
             // Background media session & audio telemetry ticker (250ms cadence)
             let rt_poll = runtime_setup.clone();
             let app_poll = handle.clone();
+            let exiting_poll = runtime_setup.blocking_lock().exiting.clone();
             tauri::async_runtime::spawn(async move {
-                loop {
+                while !exiting_poll.load(Ordering::Relaxed) {
                     refresh_cycle(&app_poll, &rt_poll).await;
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
@@ -2031,5 +2182,14 @@ mod tests {
         val.as_object_mut().unwrap().remove("blackBackground");
         let parsed: aurora_core::UserPreferences = serde_json::from_value(val).unwrap();
         assert!(!parsed.black_background);
+    }
+
+    #[test]
+    fn bounded_cache_respects_max_capacity() {
+        let mut map = std::collections::HashMap::new();
+        for i in 0..(super::MAX_MEMORY_CACHE_ENTRIES + 20) {
+            super::insert_bounded_cache(&mut map, format!("k-{i}"), i);
+        }
+        assert_eq!(map.len(), super::MAX_MEMORY_CACHE_ENTRIES);
     }
 }
