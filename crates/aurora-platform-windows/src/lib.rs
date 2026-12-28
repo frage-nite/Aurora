@@ -20,10 +20,16 @@ mod imp {
         atomic::{AtomicBool, Ordering},
     };
     use std::time::Duration;
+    use windows::Foundation::TypedEventHandler;
     use windows::Media::Control::{
+        CurrentSessionChangedEventArgs,
         GlobalSystemMediaTransportControlsSession,
         GlobalSystemMediaTransportControlsSessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+        MediaPropertiesChangedEventArgs,
+        PlaybackInfoChangedEventArgs,
+        SessionsChangedEventArgs,
+        TimelinePropertiesChangedEventArgs,
     };
     use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
     use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND, POINT, RECT};
@@ -889,6 +895,124 @@ mod imp {
             res
         }
     }
+
+    pub fn spawn_gsmtc_event_listener<F>(stop_flag: Arc<AtomicBool>, on_change: F)
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        let cb: Arc<dyn Fn() + Send + Sync> = Arc::new(on_change);
+        std::thread::spawn(move || {
+            let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+            if let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() {
+                if let Ok(manager) = op.join() {
+                    let attach_session_handlers =
+                        |mgr: &GlobalSystemMediaTransportControlsSessionManager,
+                         cb_ref: &Arc<dyn Fn() + Send + Sync>| {
+                            let mut session_tokens: Vec<(
+                                GlobalSystemMediaTransportControlsSession,
+                                i64,
+                                i64,
+                                i64,
+                            )> = Vec::new();
+                            if let Ok(list) = mgr.GetSessions() {
+                                let count = list.Size().unwrap_or(0);
+                                for i in 0..count {
+                                    if let Ok(sess) = list.GetAt(i) {
+                                        let cb1 = cb_ref.clone();
+                                        let t1 = sess
+                                            .PlaybackInfoChanged(&TypedEventHandler::<
+                                                GlobalSystemMediaTransportControlsSession,
+                                                PlaybackInfoChangedEventArgs,
+                                            >::new(move |_, _| {
+                                                cb1();
+                                                Ok(())
+                                            }))
+                                            .unwrap_or(0);
+                                        let cb2 = cb_ref.clone();
+                                        let t2 = sess
+                                            .MediaPropertiesChanged(&TypedEventHandler::<
+                                                GlobalSystemMediaTransportControlsSession,
+                                                MediaPropertiesChangedEventArgs,
+                                            >::new(move |_, _| {
+                                                cb2();
+                                                Ok(())
+                                            }))
+                                            .unwrap_or(0);
+                                        let cb3 = cb_ref.clone();
+                                        let t3 = sess
+                                            .TimelinePropertiesChanged(&TypedEventHandler::<
+                                                GlobalSystemMediaTransportControlsSession,
+                                                TimelinePropertiesChangedEventArgs,
+                                            >::new(move |_, _| {
+                                                cb3();
+                                                Ok(())
+                                            }))
+                                            .unwrap_or(0);
+                                        session_tokens.push((sess, t1, t2, t3));
+                                    }
+                                }
+                            }
+                            session_tokens
+                        };
+
+                    let tokens_holder = Arc::new(Mutex::new(attach_session_handlers(&manager, &cb)));
+
+                    let cb_sess = cb.clone();
+                    let holder_sess = tokens_holder.clone();
+                    let mgr_weak = manager.clone();
+                    let sessions_token = manager
+                        .SessionsChanged(&TypedEventHandler::<
+                            GlobalSystemMediaTransportControlsSessionManager,
+                            SessionsChangedEventArgs,
+                        >::new(move |_, _| {
+                            if let Ok(mut guard) = holder_sess.lock() {
+                                for (s, t1, t2, t3) in guard.drain(..) {
+                                    if t1 != 0 { let _ = s.RemovePlaybackInfoChanged(t1); }
+                                    if t2 != 0 { let _ = s.RemoveMediaPropertiesChanged(t2); }
+                                    if t3 != 0 { let _ = s.RemoveTimelinePropertiesChanged(t3); }
+                                }
+                                *guard = attach_session_handlers(&mgr_weak, &cb_sess);
+                            }
+                            cb_sess();
+                            Ok(())
+                        }))
+                        .unwrap_or(0);
+
+                    let cb_cur = cb.clone();
+                    let cur_token = manager
+                        .CurrentSessionChanged(&TypedEventHandler::<
+                            GlobalSystemMediaTransportControlsSessionManager,
+                            CurrentSessionChangedEventArgs,
+                        >::new(move |_, _| {
+                            cb_cur();
+                            Ok(())
+                        }))
+                        .unwrap_or(0);
+
+                    while !stop_flag.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+
+                    if sessions_token != 0 {
+                        let _ = manager.RemoveSessionsChanged(sessions_token);
+                    }
+                    if cur_token != 0 {
+                        let _ = manager.RemoveCurrentSessionChanged(cur_token);
+                    }
+                    if let Ok(mut guard) = tokens_holder.lock() {
+                        for (s, t1, t2, t3) in guard.drain(..) {
+                            if t1 != 0 { let _ = s.RemovePlaybackInfoChanged(t1); }
+                            if t2 != 0 { let _ = s.RemoveMediaPropertiesChanged(t2); }
+                            if t3 != 0 { let _ = s.RemoveTimelinePropertiesChanged(t3); }
+                        }
+                    }
+                }
+            }
+            if com_ok {
+                unsafe { CoUninitialize(); }
+            }
+        });
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -954,6 +1078,12 @@ mod imp {
     {
         Err("WASAPI loopback is only available on Windows".to_string())
     }
+
+    pub fn spawn_gsmtc_event_listener<F>(_stop_flag: Arc<AtomicBool>, _on_change: F)
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+    }
 }
 
 pub use imp::{
@@ -961,6 +1091,7 @@ pub use imp::{
     is_escape_key_down, is_foreground_fullscreen, is_window_above_peer,
     list_wasapi_output_sources, run_wasapi_loopback_loop, seek_media_session,
     send_transport_action, set_keep_screen_awake, set_start_at_login,
+    spawn_gsmtc_event_listener,
 };
 
 #[cfg(test)]

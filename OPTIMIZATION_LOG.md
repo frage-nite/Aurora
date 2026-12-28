@@ -196,3 +196,54 @@ flowchart TB
 ### Remaining Issues (for Phase 3+)
 - Live runtime CPU/RAM profiling of `Aurora.exe` + WebView2 processes during active playback.
 - Frontend multi-window `App.tsx` semantic state filtering for `main`, `border`, and `now-playing` views, plus view-level code-splitting and WebGL card context optimization.
+
+---
+
+## Phase 3 — Event-Driven Communication Optimization
+
+### Problems Identified
+1. **Monolithic `aurora://state` Event Broadcasts**: Every state change or playback tick serialized and emitted the entire `AuroraAppState` (including `LyricsDocument`, `allSessions`, `monitors`, and `preferences`) to all open WebViews (`main`, `lyrics-*`, `border-*`, `now-playing`).
+2. **Untargeted 60Hz Audio Emissions**: `aurora://audio` was emitted globally at 60Hz to all WebViews, including `now-playing` and hidden/minimized `main` windows.
+3. **Fixed 250ms GSMTC Polling**: `refresh_cycle` polled Windows GSMTC every 250ms even when no media session events occurred.
+
+### Files Modified
+- `crates/aurora-platform-windows/src/lib.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+- `apps/desktop/src/App.tsx`
+
+### Changes Implemented
+1. **Incremental Sequence-Ordered Event Channels** (`apps/desktop/src-tauri/src/lib.rs`, `apps/desktop/src/App.tsx`):
+   - Split monolithic `aurora://state` into 6 independent, hash-gated channels with monotonic `seq: u64` ordering:
+     - `aurora://session` (`SessionEventPayload`)
+     - `aurora://timeline` (`TimelineEventPayload` — compact ~160-byte payload)
+     - `aurora://lyrics` (`LyricsEventPayload`)
+     - `aurora://palette` (`PaletteEventPayload`)
+     - `aurora://preferences` (`PreferencesEventPayload`)
+     - `aurora://monitors` (`MonitorsEventPayload`)
+   - Preserved `get_app_state` full-snapshot recovery on initial window mount and added `channelSeqRef` out-of-order rejection + clean `unlisteners` teardown in `App.tsx`.
+2. **Targeted Per-Window Dispatch & Decoupled 30Hz Audio** (`apps/desktop/src-tauri/src/lib.rs`, `apps/desktop/src/App.tsx`):
+   - `dispatch_incremental_batch` skips `aurora://timeline` and `aurora://lyrics` for `border-*` windows, and skips `aurora://timeline` for hidden/minimized `main`.
+   - `ActiveAudioTargets` routes `aurora://audio` at 30Hz presentation cadence (decoupled from 16ms WASAPI capture/smoothing) strictly to visible windows that consume audio (`border-*` during `music_sync`, `lyrics-*` when `audio_analysis_enabled`, and visible `main` when needed; never `now-playing`).
+3. **WinRT GSMTC Event-Driven Wakeups** (`crates/aurora-platform-windows/src/lib.rs`, `apps/desktop/src-tauri/src/lib.rs`):
+   - Added `spawn_gsmtc_event_listener` registering `SessionsChanged`, `CurrentSessionChanged`, `PlaybackInfoChanged`, `MediaPropertiesChanged`, and `TimelinePropertiesChanged` handlers to wake `refresh_cycle` immediately via `tokio::sync::Notify`, extending the fallback poll to `750ms` (playing) / `2000ms` (paused/idle).
+
+### Before-and-After Measurements
+| Metric | Phase 2 Baseline | Phase 3 Result |
+| :--- | :--- | :--- |
+| Rust workspace tests (`cargo test --workspace`) | 22 / 22 passed | **23 / 23 passed** (+`incremental_events_emit_only_changed_channels_with_monotonic_seq`) |
+| Frontend tests (`vitest run`) | 56 / 56 passed | **56 / 56 passed** |
+| Installed binary (`Aurora.exe`) | 11,843,584 bytes | **11,899,392 bytes** (SHA-256 `F4625D8A3B002248956C6DD27B9EEC0163F9A3AB23EB72C22D0B01E90540DAF6`) |
+| Frontend JS bundle (`dist/assets/index-*.js`) | 468,929 bytes | **469,480 bytes** (146.08 kB gzip) |
+| Steady-state playback timeline IPC payload | Full `AuroraAppState` (hundreds of KB with lyrics/sessions) | **Compact `TimelineEventPayload`** (~160 bytes) only to `lyrics-*`, `now-playing`, and visible `main` |
+| GSMTC background fallback poll rate | Fixed 250ms (4 Hz) | **Event-driven instant wakeup** + 750ms (playing) / 2000ms (idle) fallback |
+| Audio IPC presentation rate | Global 60Hz broadcast to all WebViews | **Targeted 30Hz** only to active audio-consuming visible windows |
+
+### Tests Performed
+- `cargo test --workspace`: **23/23 passed** (zero compiler warnings).
+- `npm test` (`vitest run`): **12 files, 56/56 passed**.
+- `npm run build` (`tsc --noEmit && vite build`): Passed cleanly.
+- `npm run tauri build -- --target x86_64-pc-windows-gnu`: Release build succeeded and installed to `Aurora.exe`.
+
+### Remaining Issues (for Phase 4+)
+- Live runtime profiling of `Aurora.exe` + WebView2 per-window RAM/CPU during active playback across all 4 windows.
+- Frontend view-level code-splitting (`React.lazy` by `?view=`) and WebGL card context optimization (`GlyphDrumStage` on frozen cards).

@@ -99,6 +99,86 @@ fn insert_bounded_cache<V>(map: &mut HashMap<String, V>, key: String, value: V) 
     map.insert(key, value);
 }
 
+#[derive(Clone, Default)]
+struct AudioTargetConfig {
+    border_labels: Vec<String>,
+    lyrics_labels: Vec<String>,
+    send_to_main: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionEventPayload {
+    seq: u64,
+    arbitrated: ArbitratedSession,
+    emitted_at_monotonic_ms: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TimelineEventPayload {
+    seq: u64,
+    session_id: Option<String>,
+    status: PlaybackStatus,
+    position_ms: u64,
+    sampled_at_monotonic_ms: u64,
+    playback_rate: f64,
+    duration_ms: Option<u64>,
+    emitted_at_monotonic_ms: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LyricsEventPayload {
+    seq: u64,
+    lyrics: Option<LyricsDocument>,
+    lyrics_loading: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PaletteEventPayload {
+    seq: u64,
+    palette: PaletteTokens,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreferencesEventPayload {
+    seq: u64,
+    preferences: UserPreferences,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorsEventPayload {
+    seq: u64,
+    monitors: Vec<MonitorDescriptor>,
+    fullscreen_paused: bool,
+    runtime_notice: Option<String>,
+}
+
+#[derive(Default)]
+struct EmittedChannelHashes {
+    seq: u64,
+    session: u64,
+    timeline: u64,
+    lyrics: u64,
+    palette: u64,
+    preferences: u64,
+    monitors: u64,
+}
+
+#[derive(Default)]
+struct IncrementalBatch {
+    session: Option<SessionEventPayload>,
+    timeline: Option<TimelineEventPayload>,
+    lyrics: Option<LyricsEventPayload>,
+    palette: Option<PaletteEventPayload>,
+    preferences: Option<PreferencesEventPayload>,
+    monitors: Option<MonitorsEventPayload>,
+}
+
 struct BackendRuntime {
     start_instant: Instant,
     arbitrated: ArbitratedSession,
@@ -111,7 +191,7 @@ struct BackendRuntime {
     palette_cache: HashMap<String, PaletteTokens>,
     palette_in_flight: HashSet<String>,
     active_art_key: Option<String>,
-    last_emitted_state_hash: u64,
+    emitted_channels: EmittedChannelHashes,
     monitor_poll_tick: u8,
     audio_features: AudioFeatures,
     audio_smoother: AudioFeatureSmoother,
@@ -162,6 +242,7 @@ struct BorderTargetState {
 
 type SharedRuntime = Arc<Mutex<BackendRuntime>>;
 type ActiveBorderTargets = Arc<std::sync::RwLock<Arc<Vec<BorderTargetState>>>>;
+type ActiveAudioTargets = Arc<std::sync::RwLock<Arc<AudioTargetConfig>>>;
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -567,7 +648,7 @@ fn spawn_border_cursor_tracker(
                     let app_esc = app.clone();
                     tauri::async_runtime::spawn(async move {
                         let shared = app_esc.state::<SharedRuntime>();
-                        let (snapshot, fullscreen_paused, monitors) = {
+                        let (batch, fullscreen_paused, monitors) = {
                             let mut guard = shared.lock().await;
                             if !guard.preferences.black_background {
                                 return;
@@ -576,11 +657,15 @@ fn spawn_border_cursor_tracker(
                             save_preferences(&guard.prefs_path, &guard.preferences);
                             let m = detect_monitors(&app_esc);
                             guard.monitors = m.clone();
-                            (guard.snapshot(), guard.fullscreen_paused, m)
+                            (
+                                collect_incremental_batch(&mut guard),
+                                guard.fullscreen_paused,
+                                m,
+                            )
                         };
-                        sync_windows_for_state(&app_esc, &snapshot.preferences, &monitors, fullscreen_paused);
+                        sync_windows_for_state(&app_esc, &batch.preferences.as_ref().map(|p| p.preferences.clone()).unwrap_or_default(), &monitors, fullscreen_paused);
                         restack_overlay_layers_if_needed(&app_esc, false);
-                        let _ = app_esc.emit("aurora://state", snapshot);
+                        dispatch_incremental_batch(&app_esc, batch);
                     });
                 }
                 prev_esc_down = esc_down;
@@ -944,6 +1029,33 @@ fn sync_windows_for_state(
             *guard = Arc::new(active_border_targets);
         }
     }
+    if let Some(audio_targets_state) = app.try_state::<ActiveAudioTargets>() {
+        let mut cfg = AudioTargetConfig {
+            border_labels: Vec::new(),
+            lyrics_labels: Vec::new(),
+            send_to_main: prefs.audio_analysis_enabled
+                || (prefs.border_enabled && prefs.border_animation == "music_sync"),
+        };
+        if !fullscreen_paused {
+            if prefs.border_enabled && prefs.border_animation == "music_sync" {
+                for label in &desired_labels {
+                    if label.starts_with("border-") {
+                        cfg.border_labels.push(label.clone());
+                    }
+                }
+            }
+            if prefs.show_desktop_lyrics && prefs.audio_analysis_enabled {
+                for label in &desired_labels {
+                    if label.starts_with("lyrics-") {
+                        cfg.lyrics_labels.push(label.clone());
+                    }
+                }
+            }
+        }
+        if let Ok(mut guard) = audio_targets_state.write() {
+            *guard = Arc::new(cfg);
+        }
+    }
 
     // 8. Tray visibility
     if let Some(tray) = app.tray_by_id("aurora-tray") {
@@ -1013,10 +1125,35 @@ async fn ensure_audio_loop_state_inner(
                         if is_silent && was_silent {
                             return;
                         }
-                        if last_emit.elapsed() >= Duration::from_micros(16_667) {
+                        // Decouple 16ms WASAPI analysis from ~30Hz frontend presentation updates
+                        if last_emit.elapsed() >= Duration::from_millis(33) {
                             last_emit = Instant::now();
                             was_silent = is_silent;
-                            let _ = app_bg.emit("aurora://audio", smoothed);
+                            let audio_cfg = app_bg
+                                .try_state::<ActiveAudioTargets>()
+                                .and_then(|s| s.read().ok().map(|g| Arc::clone(&*g)))
+                                .unwrap_or_default();
+                            for label in &audio_cfg.border_labels {
+                                let _ = app_bg.emit_to(
+                                    EventTarget::webview_window(label.clone()),
+                                    "aurora://audio",
+                                    smoothed.clone(),
+                                );
+                            }
+                            for label in &audio_cfg.lyrics_labels {
+                                let _ = app_bg.emit_to(
+                                    EventTarget::webview_window(label.clone()),
+                                    "aurora://audio",
+                                    smoothed.clone(),
+                                );
+                            }
+                            if audio_cfg.send_to_main && is_main_window_visible(&app_bg) {
+                                let _ = app_bg.emit_to(
+                                    EventTarget::webview_window("main"),
+                                    "aurora://audio",
+                                    smoothed,
+                                );
+                            }
                         }
                     }
                 });
@@ -1030,7 +1167,9 @@ async fn ensure_audio_loop_state_inner(
                 rt.audio_stop_flag = None;
                 rt.audio_smoother.reset();
                 rt.audio_features = AudioFeatures::default();
-                let _ = app_bg.emit("aurora://state", rt.snapshot());
+                let batch = collect_incremental_batch(&mut rt);
+                drop(rt);
+                dispatch_incremental_batch(&app_bg, batch);
             }
         });
     } else if let Some(flag) = guard.audio_stop_flag.take() {
@@ -1040,8 +1179,238 @@ async fn ensure_audio_loop_state_inner(
     }
 }
 
-fn emit_state(app: &AppHandle, snapshot: AuroraAppState) {
-    let _ = app.emit("aurora://state", snapshot);
+fn is_main_window_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .unwrap_or(false)
+}
+
+fn next_event_seq(rt: &mut BackendRuntime) -> u64 {
+    rt.emitted_channels.seq = rt.emitted_channels.seq.saturating_add(1);
+    rt.emitted_channels.seq
+}
+
+fn compute_session_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rt.arbitrated.selection_reason.hash(&mut h);
+    rt.arbitrated.all_sessions.len().hash(&mut h);
+    for s in &rt.arbitrated.all_sessions {
+        s.session_id.hash(&mut h);
+        s.player_family.hash(&mut h);
+        (s.timeline.status as u8).hash(&mut h);
+        s.capabilities.has_artwork.hash(&mut h);
+        s.capabilities.can_play_pause.hash(&mut h);
+        s.capabilities.can_skip.hash(&mut h);
+        s.capabilities.has_timeline.hash(&mut h);
+        if let Some(id) = &s.identity {
+            id.title.hash(&mut h);
+            id.artists.hash(&mut h);
+            id.album.hash(&mut h);
+            id.duration_ms.hash(&mut h);
+        }
+    }
+    if let Some(sel) = &rt.arbitrated.selected {
+        sel.session_id.hash(&mut h);
+        (sel.timeline.status as u8).hash(&mut h);
+        sel.timeline.seekable.hash(&mut h);
+        sel.timeline.duration_ms.hash(&mut h);
+        sel.artwork_uri.is_some().hash(&mut h);
+        if let Some(uri) = &sel.artwork_uri {
+            uri.len().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn compute_timeline_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    if let Some(sel) = &rt.arbitrated.selected {
+        sel.session_id.hash(&mut h);
+        (sel.timeline.status as u8).hash(&mut h);
+        sel.timeline.playback_rate.to_bits().hash(&mut h);
+        sel.timeline.duration_ms.hash(&mut h);
+        if sel.timeline.status == PlaybackStatus::Playing
+            || sel.timeline.status == PlaybackStatus::Buffering
+        {
+            sel.timeline.position_ms.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn compute_lyrics_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rt.lyrics_loading.hash(&mut h);
+    if let Some(doc) = &rt.lyrics {
+        doc.track_key.hash(&mut h);
+        doc.retrieved_at_ms.hash(&mut h);
+        doc.lines.len().hash(&mut h);
+        doc.plain_paragraphs.len().hash(&mut h);
+        doc.provider.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn compute_palette_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rt.palette.primary.hash(&mut h);
+    rt.palette.secondary.hash(&mut h);
+    rt.palette.tertiary.hash(&mut h);
+    rt.palette.glow.hash(&mut h);
+    rt.palette.accent.hash(&mut h);
+    h.finish()
+}
+
+fn compute_preferences_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    if let Ok(json) = serde_json::to_vec(&rt.preferences) {
+        json.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn compute_monitors_channel_hash(rt: &BackendRuntime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    rt.fullscreen_paused.hash(&mut h);
+    rt.runtime_notice.hash(&mut h);
+    rt.monitors.len().hash(&mut h);
+    for m in &rt.monitors {
+        m.id.hash(&mut h);
+        m.width.hash(&mut h);
+        m.height.hash(&mut h);
+        m.x.hash(&mut h);
+        m.y.hash(&mut h);
+        m.scale_factor.to_bits().hash(&mut h);
+        m.is_primary.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn collect_incremental_batch(rt: &mut BackendRuntime) -> IncrementalBatch {
+    let mut batch = IncrementalBatch::default();
+    let now_ms = rt.now_monotonic_ms();
+
+    let s_hash = compute_session_channel_hash(rt);
+    if s_hash != rt.emitted_channels.session {
+        rt.emitted_channels.session = s_hash;
+        batch.session = Some(SessionEventPayload {
+            seq: next_event_seq(rt),
+            arbitrated: rt.arbitrated.clone(),
+            emitted_at_monotonic_ms: now_ms,
+        });
+    }
+
+    let t_hash = compute_timeline_channel_hash(rt);
+    if t_hash != rt.emitted_channels.timeline {
+        rt.emitted_channels.timeline = t_hash;
+        let seq = next_event_seq(rt);
+        let sel = rt.arbitrated.selected.as_ref();
+        batch.timeline = Some(TimelineEventPayload {
+            seq,
+            session_id: sel.map(|s| s.session_id.clone()),
+            status: sel.map(|s| s.timeline.status).unwrap_or(PlaybackStatus::Stopped),
+            position_ms: sel.map(|s| s.timeline.position_ms).unwrap_or(0),
+            sampled_at_monotonic_ms: sel.map(|s| s.timeline.sampled_at_monotonic_ms).unwrap_or(now_ms),
+            playback_rate: sel.map(|s| s.timeline.playback_rate).unwrap_or(1.0),
+            duration_ms: sel.and_then(|s| s.timeline.duration_ms),
+            emitted_at_monotonic_ms: now_ms,
+        });
+    }
+
+    let l_hash = compute_lyrics_channel_hash(rt);
+    if l_hash != rt.emitted_channels.lyrics {
+        rt.emitted_channels.lyrics = l_hash;
+        batch.lyrics = Some(LyricsEventPayload {
+            seq: next_event_seq(rt),
+            lyrics: rt.lyrics.clone(),
+            lyrics_loading: rt.lyrics_loading,
+        });
+    }
+
+    let p_hash = compute_palette_channel_hash(rt);
+    if p_hash != rt.emitted_channels.palette {
+        rt.emitted_channels.palette = p_hash;
+        batch.palette = Some(PaletteEventPayload {
+            seq: next_event_seq(rt),
+            palette: rt.palette.clone(),
+        });
+    }
+
+    let pref_hash = compute_preferences_channel_hash(rt);
+    if pref_hash != rt.emitted_channels.preferences {
+        rt.emitted_channels.preferences = pref_hash;
+        batch.preferences = Some(PreferencesEventPayload {
+            seq: next_event_seq(rt),
+            preferences: rt.preferences.clone(),
+        });
+    }
+
+    let mon_hash = compute_monitors_channel_hash(rt);
+    if mon_hash != rt.emitted_channels.monitors {
+        rt.emitted_channels.monitors = mon_hash;
+        batch.monitors = Some(MonitorsEventPayload {
+            seq: next_event_seq(rt),
+            monitors: rt.monitors.clone(),
+            fullscreen_paused: rt.fullscreen_paused,
+            runtime_notice: rt.runtime_notice.clone(),
+        });
+    }
+
+    batch
+}
+
+fn dispatch_incremental_batch(app: &AppHandle, batch: IncrementalBatch) {
+    if batch.session.is_none()
+        && batch.timeline.is_none()
+        && batch.lyrics.is_none()
+        && batch.palette.is_none()
+        && batch.preferences.is_none()
+        && batch.monitors.is_none()
+    {
+        return;
+    }
+
+    let windows = app.webview_windows();
+    let main_visible = windows
+        .get("main")
+        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .unwrap_or(false);
+
+    for (label, _) in &windows {
+        let is_border = label.starts_with("border-");
+        let is_main = label == "main";
+
+        if let Some(ref payload) = batch.session {
+            let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://session", payload.clone());
+        }
+        if let Some(ref payload) = batch.timeline {
+            // Border windows never consume playback position ticks; skip main when hidden/minimized
+            if !is_border && (!is_main || main_visible) {
+                let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://timeline", payload.clone());
+            }
+        }
+        if let Some(ref payload) = batch.lyrics {
+            // Border windows never consume LyricsDocument
+            if !is_border {
+                let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://lyrics", payload.clone());
+            }
+        }
+        if let Some(ref payload) = batch.palette {
+            let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://palette", payload.clone());
+        }
+        if let Some(ref payload) = batch.preferences {
+            let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://preferences", payload.clone());
+        }
+        if let Some(ref payload) = batch.monitors {
+            let _ = app.emit_to(EventTarget::webview_window(label.clone()), "aurora://monitors", payload.clone());
+        }
+    }
 }
 
 fn spawn_artwork_palette_task(
@@ -1082,7 +1451,7 @@ fn spawn_artwork_palette_task(
             let _ = guard.artwork_cache.put(&cache_key, raw_bytes);
         }
 
-        let snapshot = {
+        let batch = {
             let mut guard = state.lock().await;
             guard.palette_in_flight.remove(&cache_key);
             insert_bounded_cache(&mut guard.palette_cache, cache_key.clone(), extracted_palette.clone());
@@ -1096,9 +1465,9 @@ fn spawn_artwork_palette_task(
                 guard.palette = extracted_palette;
                 guard.active_art_key = Some(cache_key);
             }
-            guard.snapshot()
+            collect_incremental_batch(&mut guard)
         };
-        emit_state(&app, snapshot);
+        dispatch_incremental_batch(&app, batch);
     });
 }
 
@@ -1156,7 +1525,7 @@ fn spawn_lyrics_lookup_task(app: AppHandle, state: SharedRuntime, identity: Trac
             Err(_) => None,
         }; 
 
-        let snapshot = {
+        let batch = {
             let mut guard = state.lock().await;
             guard.lyrics_in_flight.remove(&track_key);
             guard.lyrics_loading = false;
@@ -1183,9 +1552,9 @@ fn spawn_lyrics_lookup_task(app: AppHandle, state: SharedRuntime, identity: Trac
                     guard.lyrics = Some(doc);
                 }
             }
-            guard.snapshot()
+            collect_incremental_batch(&mut guard)
         };
-        emit_state(&app, snapshot);
+        dispatch_incremental_batch(&app, batch);
     });
 }
 
@@ -1196,66 +1565,6 @@ fn stable_uri_hash(s: &str) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
-}
-
-fn compute_runtime_state_hash(rt: &BackendRuntime) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    rt.fullscreen_paused.hash(&mut h);
-    rt.lyrics_loading.hash(&mut h);
-    rt.runtime_notice.hash(&mut h);
-    rt.monitors.len().hash(&mut h);
-    for m in &rt.monitors {
-        m.id.hash(&mut h);
-        m.width.hash(&mut h);
-        m.height.hash(&mut h);
-        m.x.hash(&mut h);
-        m.y.hash(&mut h);
-    }
-    rt.palette.primary.hash(&mut h);
-    rt.palette.glow.hash(&mut h);
-    rt.palette.accent.hash(&mut h);
-    rt.preferences.lyric_style.hash(&mut h);
-    rt.preferences.lyric_size_percent.hash(&mut h);
-    rt.preferences.lyric_font.hash(&mut h);
-    rt.preferences.show_desktop_lyrics.hash(&mut h);
-    rt.preferences.black_background.hash(&mut h);
-    rt.preferences.border_enabled.hash(&mut h);
-    rt.preferences.border_animation.hash(&mut h);
-    rt.preferences.border_intensity.to_bits().hash(&mut h);
-    rt.preferences.border_thickness.hash(&mut h);
-    rt.preferences.lyric_offset_ms.hash(&mut h);
-    rt.preferences.pause_animations.hash(&mut h);
-    rt.preferences.reduced_motion_override.hash(&mut h);
-    rt.preferences.audio_analysis_enabled.hash(&mut h);
-    if let Some(doc) = &rt.lyrics {
-        doc.track_key.hash(&mut h);
-        doc.retrieved_at_ms.hash(&mut h);
-        doc.lines.len().hash(&mut h);
-    }
-    rt.arbitrated.all_sessions.len().hash(&mut h);
-    for s in &rt.arbitrated.all_sessions {
-        s.session_id.hash(&mut h);
-        (s.timeline.status as u8).hash(&mut h);
-        if let Some(id) = &s.identity {
-            id.title.hash(&mut h);
-            id.artists.hash(&mut h);
-        }
-    }
-    if let Some(sel) = &rt.arbitrated.selected {
-        sel.session_id.hash(&mut h);
-        (sel.timeline.status as u8).hash(&mut h);
-        sel.timeline.playback_rate.to_bits().hash(&mut h);
-        sel.timeline.duration_ms.hash(&mut h);
-        sel.capabilities.has_artwork.hash(&mut h);
-        // Only include position_ms in state hash when actively playing/buffering so paused/idle skips IPC
-        if sel.timeline.status == PlaybackStatus::Playing
-            || sel.timeline.status == PlaybackStatus::Buffering
-        {
-            sel.timeline.position_ms.hash(&mut h);
-        }
-    }
-    h.finish()
 }
 
 async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
@@ -1446,22 +1755,13 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
             }
         }
 
-        let state_hash = compute_runtime_state_hash(&guard);
-        let should_emit = state_hash != guard.last_emitted_state_hash;
-        if should_emit {
-            guard.last_emitted_state_hash = state_hash;
-        }
-        let snap = if should_emit {
-            Some(guard.snapshot())
-        } else {
-            None
-        };
+        let batch = collect_incremental_batch(&mut guard);
         let sync_args = if overlay_sync_needed {
             Some((guard.preferences.clone(), guard.monitors.clone(), guard.fullscreen_paused))
         } else {
             None
         };
-        (snap, sync_args)
+        (batch, sync_args)
     };
 
     if let Some((prefs_sync, monitors_sync, fs_sync)) = snapshot.1 {
@@ -1475,9 +1775,7 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
         spawn_artwork_palette_task(app.clone(), state.clone(), uri, art_key);
     }
 
-    if let Some(snap) = snapshot.0 {
-        emit_state(app, snap);
-    }
+    dispatch_incremental_batch(app, snapshot.0);
 }
 
 #[tauri::command]
@@ -1625,7 +1923,11 @@ async fn update_preferences(
     } else {
         restack_overlay_layers_if_needed(&app, preferences.black_background);
     }
-    emit_state(&app, snapshot.clone());
+    let batch = {
+        let mut guard = state.lock().await;
+        collect_incremental_batch(&mut guard)
+    };
+    dispatch_incremental_batch(&app, batch);
     Ok(snapshot)
 }
 
@@ -1735,7 +2037,7 @@ async fn set_manual_lrc(
     title: Option<String>,
     artist: Option<String>,
 ) -> Result<AuroraAppState, String> {
-    let snapshot = {
+    let (snapshot, batch) = {
         let mut guard = state.lock().await;
         let track_key = guard
             .arbitrated
@@ -1758,9 +2060,10 @@ async fn set_manual_lrc(
         insert_bounded_cache(&mut guard.lyrics_cache, track_key, doc.clone());
         guard.lyrics = Some(doc);
         guard.lyrics_loading = false;
-        guard.snapshot()
+        let batch = collect_incremental_batch(&mut guard);
+        (guard.snapshot(), batch)
     };
-    emit_state(&app, snapshot.clone());
+    dispatch_incremental_batch(&app, batch);
     Ok(snapshot)
 }
 
@@ -1821,7 +2124,9 @@ async fn retry_lyrics_lookup(
         guard.lyrics_in_flight.insert(key);
         guard.lyrics = None;
         guard.lyrics_loading = true;
-        emit_state(&app, guard.snapshot());
+        let batch = collect_incremental_batch(&mut guard);
+        drop(guard);
+        dispatch_incremental_batch(&app, batch);
         id
     };
     spawn_lyrics_lookup_task(app, state.inner().clone(), identity);
@@ -1905,7 +2210,7 @@ fn setup_tray(app: &AppHandle, state: SharedRuntime) -> tauri::Result<()> {
                 "toggle_lyrics" | "toggle_border" | "toggle_now_playing" => {
                     let action = event.id.as_ref().to_string();
                     tauri::async_runtime::spawn(async move {
-                        let (prefs, monitors, fs_paused, snap) = {
+                        let (prefs, monitors, fs_paused, batch) = {
                             let mut guard = rt.lock().await;
                             match action.as_str() {
                                 "toggle_lyrics" => {
@@ -1929,11 +2234,11 @@ fn setup_tray(app: &AppHandle, state: SharedRuntime) -> tauri::Result<()> {
                                 guard.preferences.clone(),
                                 m,
                                 guard.fullscreen_paused,
-                                guard.snapshot(),
+                                collect_incremental_batch(&mut guard),
                             )
                         };
                         sync_windows_for_state(&app, &prefs, &monitors, fs_paused);
-                        emit_state(&app, snap);
+                        dispatch_incremental_batch(&app, batch);
                     });
                 }
                 "quit" => {
@@ -2045,7 +2350,7 @@ pub fn run() {
         palette_cache: HashMap::new(),
         palette_in_flight: HashSet::new(),
         active_art_key: None,
-        last_emitted_state_hash: 0,
+        emitted_channels: EmittedChannelHashes::default(),
         monitor_poll_tick: 0,
         audio_features: AudioFeatures::default(),
         audio_smoother: AudioFeatureSmoother::default(),
@@ -2064,11 +2369,13 @@ pub fn run() {
     let runtime_setup = runtime.clone();
     let runtime_close = runtime.clone();
     let active_border_targets: ActiveBorderTargets = Arc::new(std::sync::RwLock::new(Arc::new(Vec::new())));
+    let active_audio_targets: ActiveAudioTargets = Arc::new(std::sync::RwLock::new(Arc::new(AudioTargetConfig::default())));
     let targets_setup = active_border_targets.clone();
 
     tauri::Builder::default()
         .manage(runtime)
         .manage(active_border_targets)
+        .manage(active_audio_targets)
         .setup(move |app| {
             let handle = app.handle().clone();
             let _ = setup_tray(&handle, runtime_setup.clone());
@@ -2094,14 +2401,36 @@ pub fn run() {
                 });
             }
 
-            // Background media session & audio telemetry ticker (250ms cadence)
+            // Event-driven GSMTC listener + adaptive fallback ticker (750ms playing / 2000ms idle)
+            let gsmtc_notify = Arc::new(tokio::sync::Notify::new());
+            let gsmtc_notify_cb = gsmtc_notify.clone();
+            let exiting_gsmtc = runtime_setup.blocking_lock().exiting.clone();
+            aurora_platform_windows::spawn_gsmtc_event_listener(exiting_gsmtc, move || {
+                gsmtc_notify_cb.notify_one();
+            });
+
             let rt_poll = runtime_setup.clone();
             let app_poll = handle.clone();
             let exiting_poll = runtime_setup.blocking_lock().exiting.clone();
             tauri::async_runtime::spawn(async move {
                 while !exiting_poll.load(Ordering::Relaxed) {
                     refresh_cycle(&app_poll, &rt_poll).await;
-                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    let is_playing = rt_poll
+                        .lock()
+                        .await
+                        .arbitrated
+                        .selected
+                        .as_ref()
+                        .map(|s| {
+                            s.timeline.status == PlaybackStatus::Playing
+                                || s.timeline.status == PlaybackStatus::Buffering
+                        })
+                        .unwrap_or(false);
+                    let fallback_ms = if is_playing { 750 } else { 2000 };
+                    tokio::select! {
+                        _ = gsmtc_notify.notified() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(fallback_ms)) => {}
+                    }
                 }
             });
 
@@ -2191,5 +2520,68 @@ mod tests {
             super::insert_bounded_cache(&mut map, format!("k-{i}"), i);
         }
         assert_eq!(map.len(), super::MAX_MEMORY_CACHE_ENTRIES);
+    }
+
+    #[test]
+    fn incremental_events_emit_only_changed_channels_with_monotonic_seq() {
+        let mut rt = super::BackendRuntime {
+            start_instant: std::time::Instant::now(),
+            arbitrated: aurora_core::ArbitratedSession {
+                selected: None,
+                all_sessions: Vec::new(),
+                selection_reason: "idle".to_string(),
+            },
+            timeline_anchor: None,
+            lyrics: None,
+            lyrics_cache: std::collections::HashMap::new(),
+            lyrics_in_flight: std::collections::HashSet::new(),
+            lyrics_loading: false,
+            palette: aurora_core::PaletteTokens::default(),
+            palette_cache: std::collections::HashMap::new(),
+            palette_in_flight: std::collections::HashSet::new(),
+            active_art_key: None,
+            emitted_channels: super::EmittedChannelHashes::default(),
+            monitor_poll_tick: 0,
+            audio_features: aurora_core::AudioFeatures::default(),
+            audio_smoother: aurora_visuals::AudioFeatureSmoother::default(),
+            preferences: aurora_core::UserPreferences::default(),
+            monitors: Vec::new(),
+            audio_sources: Vec::new(),
+            compositor: super::collect_compositor_status(),
+            fullscreen_paused: false,
+            runtime_notice: None,
+            artwork_cache: aurora_visuals::ArtworkCache::new(
+                std::env::temp_dir().join("aurora-test-art"),
+                16,
+            )
+            .unwrap(),
+            prefs_path: std::env::temp_dir().join("aurora-test-prefs.json"),
+            audio_stop_flag: None,
+            exiting: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+
+        let first = super::collect_incremental_batch(&mut rt);
+        assert!(first.session.is_some());
+        assert!(first.preferences.is_some());
+        let first_max_seq = rt.emitted_channels.seq;
+        assert!(first_max_seq >= 1);
+
+        // Second call with no changes emits nothing
+        let second = super::collect_incremental_batch(&mut rt);
+        assert!(second.session.is_none());
+        assert!(second.timeline.is_none());
+        assert!(second.lyrics.is_none());
+        assert!(second.palette.is_none());
+        assert!(second.preferences.is_none());
+        assert!(second.monitors.is_none());
+
+        // Changing only palette emits only palette with higher seq
+        rt.palette.glow = "#ff0055".to_string();
+        let third = super::collect_incremental_batch(&mut rt);
+        assert!(third.palette.is_some());
+        assert!(third.palette.as_ref().unwrap().seq > first_max_seq);
+        assert!(third.session.is_none());
+        assert!(third.lyrics.is_none());
+        assert!(third.preferences.is_none());
     }
 }

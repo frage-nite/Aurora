@@ -238,37 +238,29 @@ export const App: React.FC = () => {
   const stateSyncEmittedMsRef = useRef<number>(0);
   const targetAudioRef = useRef<AudioFeatures>(INITIAL_STATE.audioFeatures);
   const liveClockAnchorRef = useRef<LiveClockAnchor | null>(null);
-  const overlaySemanticKeyRef = useRef<string>("");
   const latestPrefsRef = useRef<UserPreferences>(INITIAL_STATE.preferences);
   const prefsRevisionRef = useRef<number>(0);
   const prefsPendingRef = useRef<number>(0);
+  const channelSeqRef = useRef<{
+    session: number;
+    timeline: number;
+    lyrics: number;
+    palette: number;
+    preferences: number;
+    monitors: number;
+  }>({
+    session: 0,
+    timeline: 0,
+    lyrics: 0,
+    palette: 0,
+    preferences: 0,
+    monitors: 0,
+  });
   const nowPlayingPllRef = useRef<PlaybackClockPll>({
     smoothedPosMs: 0,
     lastFramePerf: typeof performance !== "undefined" ? performance.now() : 0,
     lastTrackKey: "",
   });
-
-  const computeOverlaySemanticKey = useCallback((snap: AuroraAppState) => {
-    const sel = snap.arbitrated.selected;
-    return JSON.stringify([
-      sel?.sessionId ?? null,
-      sel?.identity?.title ?? null,
-      sel?.identity?.artists[0] ?? null,
-      sel?.timeline.status ?? null,
-      sel?.timeline.playbackRate ?? null,
-      sel?.timeline.durationMs ?? null,
-      snap.lyrics?.trackKey ?? null,
-      snap.lyrics?.provider ?? null,
-      snap.lyrics?.retrievedAtMs ?? 0,
-      snap.lyrics?.kind ?? null,
-      snap.lyrics?.lines.length ?? 0,
-      snap.lyrics?.plainParagraphs.length ?? 0,
-      snap.lyricsLoading,
-      snap.fullscreenPaused,
-      snap.palette,
-      snap.preferences,
-    ]);
-  }, []);
 
   const syncClockAnchorFromSnap = useCallback((snap: AuroraAppState, perfNow: number) => {
     const sel = snap.arbitrated.selected;
@@ -304,70 +296,160 @@ export const App: React.FC = () => {
       return;
     }
 
-    let unlistenState: (() => void) | null = null;
-    let unlistenAudio: (() => void) | null = null;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    const reg = (p: Promise<() => void>) => {
+      p.then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisteners.push(fn);
+        }
+      }).catch(() => {});
+    };
+
+    // Full state recovery on initial window mount
     invoke<AuroraAppState>("get_app_state")
       .then((snap) => {
+        if (disposed) return;
         const now = performance.now();
         stateSyncPerfRef.current = now;
         stateSyncEmittedMsRef.current = snap.emittedAtMonotonicMs;
         syncClockAnchorFromSnap(snap, now);
-        if (view === "lyrics") {
-          overlaySemanticKeyRef.current = computeOverlaySemanticKey(snap);
-        }
         latestPrefsRef.current = snap.preferences;
         setAppState(snap);
         setSelectedStyle((snap.preferences.lyricStyle || "ship") as LyricStyleId);
       })
-      .catch(() => { });
+      .catch(() => {});
 
-    listen<AuroraAppState>("aurora://state", (event) => {
-      const snap = event.payload;
-      const now = performance.now();
-      stateSyncPerfRef.current = now;
-      stateSyncEmittedMsRef.current = snap.emittedAtMonotonicMs;
-
-      // Never overwrite optimistic in-flight preference updates with stale 250ms background polls
-      const keepLocalPrefs = prefsPendingRef.current > 0;
-      const effectiveSnap: AuroraAppState = keepLocalPrefs
-        ? { ...snap, preferences: latestPrefsRef.current }
-        : snap;
-      if (!keepLocalPrefs) {
-        latestPrefsRef.current = snap.preferences;
-      }
-
-      syncClockAnchorFromSnap(effectiveSnap, now);
-
-      if (view === "lyrics") {
-        // In the live desktop overlay, skip redundant full-tree React re-renders every 250ms
-        // when only timeline.positionMs advanced while the track, lyrics, status & prefs stayed unchanged.
-        const semanticKey = computeOverlaySemanticKey(effectiveSnap);
-        if (semanticKey === overlaySemanticKeyRef.current) {
-          return;
+    reg(
+      listen<{ seq: number; arbitrated: AuroraAppState["arbitrated"]; emittedAtMonotonicMs: number }>(
+        "aurora://session",
+        (event) => {
+          const { seq, arbitrated, emittedAtMonotonicMs } = event.payload;
+          if (seq <= channelSeqRef.current.session) return;
+          channelSeqRef.current.session = seq;
+          const now = performance.now();
+          stateSyncPerfRef.current = now;
+          stateSyncEmittedMsRef.current = emittedAtMonotonicMs;
+          setAppState((prev) => {
+            const next = { ...prev, arbitrated, emittedAtMonotonicMs };
+            syncClockAnchorFromSnap(next, now);
+            return next;
+          });
         }
-        overlaySemanticKeyRef.current = semanticKey;
-      }
+      )
+    );
 
-      setAppState(effectiveSnap);
-    })
-      .then((fn) => {
-        unlistenState = fn;
-      })
-      .catch(() => { });
+    if (view !== "border") {
+      reg(
+        listen<{
+          seq: number;
+          sessionId: string | null;
+          status: AuroraAppState["arbitrated"]["selected"] extends infer _ ? string : string;
+          positionMs: number;
+          sampledAtMonotonicMs: number;
+          playbackRate: number;
+          durationMs: number | null;
+          emittedAtMonotonicMs: number;
+        }>("aurora://timeline", (event) => {
+          const p = event.payload;
+          if (p.seq <= channelSeqRef.current.timeline) return;
+          channelSeqRef.current.timeline = p.seq;
+          const now = performance.now();
+          stateSyncPerfRef.current = now;
+          stateSyncEmittedMsRef.current = p.emittedAtMonotonicMs;
+          if (liveClockAnchorRef.current) {
+            liveClockAnchorRef.current = {
+              ...liveClockAnchorRef.current,
+              basePosMs: p.positionMs,
+              receivedPerfMs: now,
+              isPlaying: isPlaybackPlaying(p.status, targetAudioRef.current.active),
+              playbackRate: p.playbackRate > 0 ? p.playbackRate : 1,
+              durationMs: p.durationMs ?? liveClockAnchorRef.current.durationMs,
+            };
+          }
+          // Skip full React re-renders on pure position ticks when isolated VSync RAF drives playback
+          if (view === "now-playing") {
+            setLivePositionMs(p.positionMs);
+          }
+        })
+      );
 
-    listen<AudioFeatures>("aurora://audio", (event) => {
-      targetAudioRef.current = event.payload;
-    })
-      .then((fn) => {
-        unlistenAudio = fn;
+      reg(
+        listen<{ seq: number; lyrics: AuroraAppState["lyrics"]; lyricsLoading: boolean }>(
+          "aurora://lyrics",
+          (event) => {
+            const { seq, lyrics, lyricsLoading } = event.payload;
+            if (seq <= channelSeqRef.current.lyrics) return;
+            channelSeqRef.current.lyrics = seq;
+            setAppState((prev) => ({ ...prev, lyrics, lyricsLoading }));
+          }
+        )
+      );
+    }
+
+    reg(
+      listen<{ seq: number; palette: AuroraAppState["palette"] }>(
+        "aurora://palette",
+        (event) => {
+          const { seq, palette } = event.payload;
+          if (seq <= channelSeqRef.current.palette) return;
+          channelSeqRef.current.palette = seq;
+          setAppState((prev) => ({ ...prev, palette }));
+        }
+      )
+    );
+
+    reg(
+      listen<{ seq: number; preferences: AuroraAppState["preferences"] }>(
+        "aurora://preferences",
+        (event) => {
+          const { seq, preferences } = event.payload;
+          if (seq <= channelSeqRef.current.preferences) return;
+          channelSeqRef.current.preferences = seq;
+          if (prefsPendingRef.current > 0) return;
+          latestPrefsRef.current = preferences;
+          if (liveClockAnchorRef.current) {
+            liveClockAnchorRef.current = {
+              ...liveClockAnchorRef.current,
+              offsetMs: preferences.lyricOffsetMs,
+            };
+          }
+          setAppState((prev) => ({ ...prev, preferences }));
+        }
+      )
+    );
+
+    reg(
+      listen<{
+        seq: number;
+        monitors: AuroraAppState["monitors"];
+        fullscreenPaused: boolean;
+        runtimeNotice: string | null;
+      }>("aurora://monitors", (event) => {
+        const { seq, monitors, fullscreenPaused, runtimeNotice } = event.payload;
+        if (seq <= channelSeqRef.current.monitors) return;
+        channelSeqRef.current.monitors = seq;
+        setAppState((prev) => ({ ...prev, monitors, fullscreenPaused, runtimeNotice }));
       })
-      .catch(() => { });
+    );
+
+    if (view !== "now-playing") {
+      reg(
+        listen<AudioFeatures>("aurora://audio", (event) => {
+          targetAudioRef.current = event.payload;
+        })
+      );
+    }
 
     return () => {
-      if (unlistenState) unlistenState();
-      if (unlistenAudio) unlistenAudio();
+      disposed = true;
+      for (const fn of unlisteners) {
+        fn();
+      }
     };
-  }, []);
+  }, [syncClockAnchorFromSnap, view]);
 
   // Monotonic VSync ticker reserved only for the floating NowPlaying card (`now-playing` view);
   // all 10 Studio Hero and Desktop Lyrics overlay styles run on isolated VSync PLL stages.
