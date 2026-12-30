@@ -247,3 +247,44 @@ flowchart TB
 ### Remaining Issues (for Phase 4+)
 - Live runtime profiling of `Aurora.exe` + WebView2 per-window RAM/CPU during active playback across all 4 windows.
 - Frontend view-level code-splitting (`React.lazy` by `?view=`) and WebGL card context optimization (`GlyphDrumStage` on frozen cards).
+
+---
+
+## Phase 4 — WASAPI Audio Engine Optimization
+
+### Problems Identified
+1. **Unconditional 16ms Sleep Polling in WASAPI Loopback**: `run_wasapi_loopback_loop` polled every 16ms (`62.5 Hz`) even when Windows audio output was silent.
+2. **Synthetic Frequency-Band Approximation**: `low`, `mid`, and `high` were simple scalar multiples of `rms` and `peak` rather than actual frequency-band separation, and `AUDCLNT_BUFFERFLAGS_SILENT` buffers were still iterated sample-by-sample.
+3. **SharedRuntime Mutex Contention on Audio Thread**: `ensure_audio_loop_state_inner` called `state_bg.try_lock()` on every 16ms capture callback to run `AudioFeatureSmoother::smooth`.
+
+### Files Modified
+- `crates/aurora-platform-windows/src/lib.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+
+### Changes Implemented
+1. **Event-Driven WASAPI Loopback + Silent Buffer Skip** (`crates/aurora-platform-windows/src/lib.rs`):
+   - Initialized `IAudioClient` with `AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK` + `CreateEventW` + `SetEventHandle` + `WaitForSingleObject(ev, 120)`, with automatic fallback to `AUDCLNT_STREAMFLAGS_LOOPBACK` + `16ms` sleep if a driver rejects event-driven loopback, and clean `CloseHandle` teardown.
+   - Added `AUDCLNT_BUFFERFLAGS_SILENT` check to skip iterating silent buffers.
+2. **Zero-Allocation 3-Band IIR Crossover** (`crates/aurora-platform-windows/src/lib.rs`):
+   - Added `ThreeBandCrossover` (240 Hz low-pass / 2.8 kHz mid-pass single-pole IIR filters calibrated to `nSamplesPerSec`) computing real `low`, `mid`, and `high` band RMS energies in a single zero-allocation mono pass.
+3. **Lock-Free Audio Smoothing on Capture Thread** (`apps/desktop/src-tauri/src/lib.rs`):
+   - Moved `AudioFeatureSmoother` onto the WASAPI capture thread so smoothing runs lock-free, only updating `SharedRuntime.audio_features` on the 33ms (`~30 Hz`) presentation tick when audio is non-silent (or on silence transition).
+
+### Before-and-After Measurements
+| Metric | Phase 3 Baseline | Phase 4 Result |
+| :--- | :--- | :--- |
+| Rust workspace tests (`cargo test --workspace`) | 23 / 23 passed | **24 / 24 passed** (+`three_band_crossover_separates_low_and_high_frequencies`) |
+| Frontend tests (`vitest run`) | 56 / 56 passed | **56 / 56 passed** |
+| Installed binary (`Aurora.exe`) | 11,899,392 bytes | **11,900,928 bytes** (SHA-256 `C141CF654FB8E4F4BD481B66D1DA3BE76283F8EAEA09FF99D375D1155AFBF67D`) |
+| WASAPI silent-idle thread wakeups | 62.5 wakeups/sec (16ms sleep) | **~8.3 wakeups/sec** (120ms event-wait timeout) + `AUDCLNT_BUFFERFLAGS_SILENT` skip |
+| Audio thread `SharedRuntime` lock rate | Every 16ms packet batch | **0 locks** for DSP/smoothing; `try_lock` only on 30Hz non-silent emit |
+| Frequency-band analysis | Scalar `rms`/`peak` estimates | **Real 3-band IIR crossover** (`240 Hz` / `2.8 kHz`, zero allocations) |
+
+### Tests Performed
+- `cargo test --workspace`: **24/24 passed** (zero compiler warnings).
+- `npm test` (`vitest run`): **12 files, 56/56 passed**.
+- `npm run tauri build -- --target x86_64-pc-windows-gnu`: Release build succeeded and installed to `Aurora.exe`.
+
+### Remaining Issues (for Phase 5+)
+- Frontend view-level code-splitting (`React.lazy` by `?view=`) and WebGL card context optimization (`GlyphDrumStage` on frozen cards).
+- Bundled PNG asset optimization (`bloom_corner_bl.png`, cassette PNGs) and live multi-WebView2 RAM/CPU profiling.

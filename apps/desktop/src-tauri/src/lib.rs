@@ -1113,47 +1113,48 @@ async fn ensure_audio_loop_state_inner(
         std::thread::spawn(move || {
             #[cfg(target_os = "windows")]
             {
+                let mut smoother = AudioFeatureSmoother::default();
                 let mut last_emit = Instant::now();
                 let mut was_silent = false;
                 let _ = aurora_platform_windows::run_wasapi_loopback_loop(stop_flag, |feat| {
-                    if let Ok(mut rt) = state_bg.try_lock() {
-                        let smoothed = rt.audio_smoother.smooth(&feat);
-                        let is_silent = smoothed.rms < 1e-4
-                            && smoothed.peak < 1e-4
-                            && smoothed.beat_pulse < 1e-4;
-                        rt.audio_features = smoothed.clone();
-                        if is_silent && was_silent {
-                            return;
+                    let smoothed = smoother.smooth(&feat);
+                    let is_silent = smoothed.rms < 1e-4
+                        && smoothed.peak < 1e-4
+                        && smoothed.beat_pulse < 1e-4;
+                    if is_silent && was_silent {
+                        return;
+                    }
+                    // Decouple WASAPI capture/DSP from ~30Hz frontend presentation updates
+                    if last_emit.elapsed() >= Duration::from_millis(33) {
+                        last_emit = Instant::now();
+                        was_silent = is_silent;
+                        if let Ok(mut rt) = state_bg.try_lock() {
+                            rt.audio_features = smoothed.clone();
                         }
-                        // Decouple 16ms WASAPI analysis from ~30Hz frontend presentation updates
-                        if last_emit.elapsed() >= Duration::from_millis(33) {
-                            last_emit = Instant::now();
-                            was_silent = is_silent;
-                            let audio_cfg = app_bg
-                                .try_state::<ActiveAudioTargets>()
-                                .and_then(|s| s.read().ok().map(|g| Arc::clone(&*g)))
-                                .unwrap_or_default();
-                            for label in &audio_cfg.border_labels {
-                                let _ = app_bg.emit_to(
-                                    EventTarget::webview_window(label.clone()),
-                                    "aurora://audio",
-                                    smoothed.clone(),
-                                );
-                            }
-                            for label in &audio_cfg.lyrics_labels {
-                                let _ = app_bg.emit_to(
-                                    EventTarget::webview_window(label.clone()),
-                                    "aurora://audio",
-                                    smoothed.clone(),
-                                );
-                            }
-                            if audio_cfg.send_to_main && is_main_window_visible(&app_bg) {
-                                let _ = app_bg.emit_to(
-                                    EventTarget::webview_window("main"),
-                                    "aurora://audio",
-                                    smoothed,
-                                );
-                            }
+                        let audio_cfg = app_bg
+                            .try_state::<ActiveAudioTargets>()
+                            .and_then(|s| s.read().ok().map(|g| Arc::clone(&*g)))
+                            .unwrap_or_default();
+                        for label in &audio_cfg.border_labels {
+                            let _ = app_bg.emit_to(
+                                EventTarget::webview_window(label.clone()),
+                                "aurora://audio",
+                                smoothed.clone(),
+                            );
+                        }
+                        for label in &audio_cfg.lyrics_labels {
+                            let _ = app_bg.emit_to(
+                                EventTarget::webview_window(label.clone()),
+                                "aurora://audio",
+                                smoothed.clone(),
+                            );
+                        }
+                        if audio_cfg.send_to_main && is_main_window_visible(&app_bg) {
+                            let _ = app_bg.emit_to(
+                                EventTarget::webview_window("main"),
+                                "aurora://audio",
+                                smoothed,
+                            );
                         }
                     }
                 });

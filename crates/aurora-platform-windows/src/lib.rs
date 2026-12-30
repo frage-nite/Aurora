@@ -37,8 +37,9 @@ mod imp {
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
     use windows::Win32::Media::Audio::{
-        AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, IAudioCaptureClient, IAudioClient,
-        IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
+        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+        AUDCLNT_STREAMFLAGS_LOOPBACK, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
+        MMDeviceEnumerator, eConsole, eRender,
     };
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -51,8 +52,8 @@ mod imp {
         RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
+        CreateEventW, GetCurrentProcessId, INFINITE, OpenProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, WaitForSingleObject,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GetClassNameW, GetCursorPos, GetDesktopWindow,
@@ -778,6 +779,38 @@ mod imp {
         }]
     }
 
+    pub(super) struct ThreeBandCrossover {
+        alpha_low: f32,
+        alpha_mid: f32,
+        lp_low: f32,
+        lp_mid: f32,
+    }
+
+    impl ThreeBandCrossover {
+        pub(super) fn new(sample_rate_hz: f32) -> Self {
+            let sr = sample_rate_hz.max(8000.0);
+            let dt = 1.0 / sr;
+            let rc_low = 1.0 / (2.0 * std::f32::consts::PI * 240.0);
+            let rc_mid = 1.0 / (2.0 * std::f32::consts::PI * 2800.0);
+            Self {
+                alpha_low: (dt / (rc_low + dt)).clamp(0.001, 0.999),
+                alpha_mid: (dt / (rc_mid + dt)).clamp(0.001, 0.999),
+                lp_low: 0.0,
+                lp_mid: 0.0,
+            }
+        }
+
+        #[inline]
+        pub(super) fn process_mono(&mut self, mono: f32) -> (f32, f32, f32) {
+            self.lp_low += self.alpha_low * (mono - self.lp_low);
+            self.lp_mid += self.alpha_mid * (mono - self.lp_mid);
+            let low = self.lp_low;
+            let mid = self.lp_mid - self.lp_low;
+            let high = mono - self.lp_mid;
+            (low, mid, high)
+        }
+    }
+
     pub fn run_wasapi_loopback_loop<F>(
         stop_flag: Arc<AtomicBool>,
         mut on_features: F,
@@ -800,7 +833,7 @@ mod imp {
                     .GetDefaultAudioEndpoint(eRender, eConsole)
                     .map_err(|e| format!("GetDefaultAudioEndpoint: {e}"))?;
 
-                let audio_client: IAudioClient = device
+                let mut audio_client: IAudioClient = device
                     .Activate(CLSCTX_ALL, None)
                     .map_err(|e| format!("Activate IAudioClient: {e}"))?;
 
@@ -809,18 +842,51 @@ mod imp {
                     .map_err(|e| format!("GetMixFormat: {e}"))?;
                 let channels = (*mix_format_ptr).nChannels.max(1) as usize;
                 let bits_per_sample = (*mix_format_ptr).wBitsPerSample;
+                let sample_rate = (*mix_format_ptr).nSamplesPerSec.max(8000) as f32;
 
                 let buffer_duration = 1_000_000i64;
-                let init_res = audio_client.Initialize(
-                    AUDCLNT_SHAREMODE_SHARED,
-                    AUDCLNT_STREAMFLAGS_LOOPBACK,
-                    buffer_duration,
-                    0,
-                    mix_format_ptr,
-                    None,
-                );
-                CoTaskMemFree(Some(mix_format_ptr as *const _));
-                init_res.map_err(|e| format!("IAudioClient::Initialize: {e}"))?;
+                let mut event_handle = CreateEventW(None, false, false, None).ok();
+                let mut event_driven = false;
+
+                if event_handle.is_some() {
+                    let ev_init = audio_client.Initialize(
+                        AUDCLNT_SHAREMODE_SHARED,
+                        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                        buffer_duration,
+                        0,
+                        mix_format_ptr,
+                        None,
+                    );
+                    if ev_init.is_ok() {
+                        if let Some(ev) = event_handle {
+                            if audio_client.SetEventHandle(ev).is_ok() {
+                                event_driven = true;
+                            }
+                        }
+                    } else {
+                        if let Some(ev) = event_handle.take() {
+                            let _ = CloseHandle(ev);
+                        }
+                        audio_client = device
+                            .Activate(CLSCTX_ALL, None)
+                            .map_err(|e| format!("Activate IAudioClient fallback: {e}"))?;
+                    }
+                }
+
+                if !event_driven {
+                    let init_res = audio_client.Initialize(
+                        AUDCLNT_SHAREMODE_SHARED,
+                        AUDCLNT_STREAMFLAGS_LOOPBACK,
+                        buffer_duration,
+                        0,
+                        mix_format_ptr,
+                        None,
+                    );
+                    CoTaskMemFree(Some(mix_format_ptr as *const _));
+                    init_res.map_err(|e| format!("IAudioClient::Initialize: {e}"))?;
+                } else {
+                    CoTaskMemFree(Some(mix_format_ptr as *const _));
+                }
 
                 let capture_client: IAudioCaptureClient = audio_client
                     .GetService()
@@ -830,12 +896,25 @@ mod imp {
                     .Start()
                     .map_err(|e| format!("IAudioClient::Start: {e}"))?;
 
+                let mut crossover = ThreeBandCrossover::new(sample_rate);
                 let mut seq: u64 = 0;
+                let _ = INFINITE;
                 while !stop_flag.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(16));
+                    if let Some(ev) = event_handle {
+                        let _ = WaitForSingleObject(ev, 120);
+                    } else {
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                    if stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+
                     let mut sum_sq = 0.0f64;
+                    let mut sum_low = 0.0f64;
+                    let mut sum_mid = 0.0f64;
+                    let mut sum_high = 0.0f64;
                     let mut peak = 0.0f32;
-                    let mut sample_count = 0usize;
+                    let mut frame_count = 0usize;
 
                     loop {
                         let packet_len = capture_client.GetNextPacketSize().unwrap_or(0);
@@ -851,26 +930,48 @@ mod imp {
                         {
                             break;
                         }
-                        if !data_ptr.is_null() && num_frames > 0 && bits_per_sample == 32 {
+                        let is_silent_buf = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                        if !is_silent_buf
+                            && !data_ptr.is_null()
+                            && num_frames > 0
+                            && bits_per_sample == 32
+                        {
                             let total_floats = num_frames as usize * channels;
                             let slice =
                                 std::slice::from_raw_parts(data_ptr as *const f32, total_floats);
-                            for &s in slice {
-                                let abs = s.abs().min(1.0);
-                                if abs > peak {
-                                    peak = abs;
+                            let inv_ch = 1.0 / (channels as f32);
+                            for frame in slice.chunks_exact(channels) {
+                                let mut mono = 0.0f32;
+                                for &s in frame {
+                                    let clamped = s.clamp(-1.0, 1.0);
+                                    let abs = clamped.abs();
+                                    if abs > peak {
+                                        peak = abs;
+                                    }
+                                    mono += clamped;
                                 }
-                                sum_sq += (s as f64) * (s as f64);
-                                sample_count += 1;
+                                mono *= inv_ch;
+                                let (lo, mi, hi) = crossover.process_mono(mono);
+                                sum_sq += (mono as f64) * (mono as f64);
+                                sum_low += (lo as f64) * (lo as f64);
+                                sum_mid += (mi as f64) * (mi as f64);
+                                sum_high += (hi as f64) * (hi as f64);
+                                frame_count += 1;
                             }
                         }
                         let _ = capture_client.ReleaseBuffer(num_frames);
                     }
 
-                    let rms = if sample_count > 0 {
-                        ((sum_sq / sample_count as f64).sqrt() as f32).clamp(0.0, 1.0)
+                    let (rms, low, mid, high) = if frame_count > 0 {
+                        let inv_n = 1.0 / (frame_count as f64);
+                        (
+                            ((sum_sq * inv_n).sqrt() as f32 * 1.35).clamp(0.0, 1.0),
+                            ((sum_low * inv_n).sqrt() as f32 * 1.85).clamp(0.0, 1.0),
+                            ((sum_mid * inv_n).sqrt() as f32 * 1.75).clamp(0.0, 1.0),
+                            ((sum_high * inv_n).sqrt() as f32 * 2.15).clamp(0.0, 1.0),
+                        )
                     } else {
-                        0.0
+                        (0.0, 0.0, 0.0, 0.0)
                     };
                     seq = seq.saturating_add(16);
                     on_features(AudioFeatures {
@@ -878,15 +979,18 @@ mod imp {
                         source_name: None,
                         rms,
                         peak,
-                        low: (rms * 1.15).clamp(0.0, 1.0),
-                        mid: rms,
-                        high: (peak * 0.85).clamp(0.0, 1.0),
+                        low,
+                        mid,
+                        high,
                         beat_pulse: 0.0,
                         sampled_at_ms: seq,
                     });
                 }
 
                 let _ = audio_client.Stop();
+                if let Some(ev) = event_handle {
+                    let _ = CloseHandle(ev);
+                }
                 Ok(())
             })();
             if com_ok {
@@ -1172,5 +1276,30 @@ mod tests {
         assert_eq!(first.as_deref(), Some("data:image/png;base64,AAA"));
         assert_eq!(second.as_deref(), Some("data:image/png;base64,AAA"));
         assert_eq!(third.as_deref(), Some("data:image/png;base64,CCC"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn three_band_crossover_separates_low_and_high_frequencies() {
+        let sr = 48_000.0f32;
+        let mut bass_filter = imp::ThreeBandCrossover::new(sr);
+        let (mut bass_lo, mut bass_hi) = (0.0f64, 0.0f64);
+        for i in 0..4800 {
+            let s = (2.0 * std::f32::consts::PI * 80.0 * (i as f32) / sr).sin();
+            let (lo, _, hi) = bass_filter.process_mono(s);
+            bass_lo += (lo as f64) * (lo as f64);
+            bass_hi += (hi as f64) * (hi as f64);
+        }
+        assert!(bass_lo > bass_hi * 4.0, "Expected 80Hz energy in low band");
+
+        let mut treble_filter = imp::ThreeBandCrossover::new(sr);
+        let (mut treb_lo, mut treb_hi) = (0.0f64, 0.0f64);
+        for i in 0..4800 {
+            let s = (2.0 * std::f32::consts::PI * 6000.0 * (i as f32) / sr).sin();
+            let (lo, _, hi) = treble_filter.process_mono(s);
+            treb_lo += (lo as f64) * (lo as f64);
+            treb_hi += (hi as f64) * (hi as f64);
+        }
+        assert!(treb_hi > treb_lo * 4.0, "Expected 6kHz energy in high band");
     }
 }
