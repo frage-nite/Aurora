@@ -288,3 +288,45 @@ flowchart TB
 ### Remaining Issues (for Phase 5+)
 - Frontend view-level code-splitting (`React.lazy` by `?view=`) and WebGL card context optimization (`GlyphDrumStage` on frozen cards).
 - Bundled PNG asset optimization (`bloom_corner_bl.png`, cassette PNGs) and live multi-WebView2 RAM/CPU profiling.
+
+---
+
+## Phase 5 — Music Detection & Lyrics Engine Optimization
+
+### Problems Identified
+1. **Per-Lookup `reqwest::Client` Construction**: `LrclibProvider::new()` built a brand-new `reqwest::Client` (TLS store + connection pool) on every lyrics lookup.
+2. **No Cancellation of Obsolete Lyrics Lookups**: Rapid track skips left prior track HTTP requests running in the background.
+3. **Unbounded Re-Querying of Missing/Unavailable Lyrics**: `Unavailable` results were neither cached nor stored on `guard.lyrics`, causing `refresh_cycle` to re-query LRCLIB/NetEase/Kugou on every fallback tick.
+4. **Per-Poll `String` Allocations in GSMTC & Title Cleaning**: `snapshot_session` allocated a `format!` `revision_seed` string per session per poll, and `clean_lookup_title` lowercased every suffix string in a loop.
+
+### Files Modified
+- `crates/aurora-lyrics/src/lib.rs`
+- `crates/aurora-platform-windows/src/lib.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+
+### Changes Implemented
+1. **Shared `reqwest::Client` & Reduced Title-Cleaning Allocations** (`crates/aurora-lyrics/src/lib.rs`):
+   - Cached a shared `reqwest::Client` via `OnceLock` in `LrclibProvider::new()` to reuse TLS sessions and HTTP/2 connection pools.
+   - Pre-lowercased suffix literals in `clean_lookup_title` to eliminate ~25 redundant `to_ascii_lowercase()` allocations per call.
+2. **Zero-Alloc GSMTC Revision Hashing** (`crates/aurora-platform-windows/src/lib.rs`):
+   - Replaced `format!("{app_id}|{status:?}|{position_ms}|...")` in `snapshot_session` with direct byte-slice FNV-1a mixing.
+3. **Obsolete Lookup Cancellation & 5-Minute Negative Cache** (`apps/desktop/src-tauri/src/lib.rs`):
+   - Stored `active_lyrics_abort: Option<(String, JoinHandle<()>)>` on `BackendRuntime` and aborted stale in-flight lookups when the track changes, clears, or is manually retried.
+   - Added bounded `lyrics_negative_cache` (`NEGATIVE_LYRICS_TTL = 300s`) for `Unavailable`/failed lookups, cleared automatically on `retry_lyrics_lookup` or `set_manual_lrc`.
+
+### Before-and-After Measurements
+| Metric | Phase 4 Baseline | Phase 5 Result |
+| :--- | :--- | :--- |
+| Rust workspace tests (`cargo test --workspace`) | 24 / 24 passed | **25 / 25 passed** (+`negative_lyrics_cache_respects_ttl_and_clears_on_manual_retry`) |
+| Frontend tests (`vitest run`) | 56 / 56 passed | **56 / 56 passed** |
+| Installed binary (`Aurora.exe`) | 11,900,928 bytes | **11,906,560 bytes** (SHA-256 `77E5F409F882ED2DB58294827B431B03952748FA827F2AA50740B4CEAB149222`) |
+| Missing-lyrics network re-queries | Every 750ms–2000ms indefinitely | **1 lookup per 5 min** (or immediate on manual `retry_lyrics_lookup`) |
+| Stale track-skip lookups | Ran to completion in background | **Aborted immediately** via `JoinHandle::abort()` |
+
+### Tests Performed
+- `cargo test --workspace`: **25/25 passed** (zero compiler warnings).
+- `npm test` (`vitest run`): **12 files, 56/56 passed** (1.39s).
+- `npm run tauri build -- --target x86_64-pc-windows-gnu`: Release build succeeded and installed to `Aurora.exe`.
+
+### Remaining Issues (for Phase 6+)
+- Frontend view-level code-splitting (`React.lazy` by `?view=`), WebGL card context optimization (`GlyphDrumStage`), and bundled PNG asset optimization.

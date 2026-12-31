@@ -89,6 +89,7 @@ struct TimelineAnchor {
 }
 
 const MAX_MEMORY_CACHE_ENTRIES: usize = 96;
+const NEGATIVE_LYRICS_TTL: Duration = Duration::from_secs(300);
 
 fn insert_bounded_cache<V>(map: &mut HashMap<String, V>, key: String, value: V) {
     if map.len() >= MAX_MEMORY_CACHE_ENTRIES && !map.contains_key(&key) {
@@ -97,6 +98,16 @@ fn insert_bounded_cache<V>(map: &mut HashMap<String, V>, key: String, value: V) 
         }
     }
     map.insert(key, value);
+}
+
+fn is_negatively_cached(map: &mut HashMap<String, Instant>, key: &str, now: Instant) -> bool {
+    if let Some(&cached_at) = map.get(key) {
+        if now.saturating_duration_since(cached_at) < NEGATIVE_LYRICS_TTL {
+            return true;
+        }
+        map.remove(key);
+    }
+    false
 }
 
 #[derive(Clone, Default)]
@@ -185,7 +196,9 @@ struct BackendRuntime {
     timeline_anchor: Option<TimelineAnchor>,
     lyrics: Option<LyricsDocument>,
     lyrics_cache: HashMap<String, LyricsDocument>,
+    lyrics_negative_cache: HashMap<String, Instant>,
     lyrics_in_flight: HashSet<String>,
+    active_lyrics_abort: Option<(String, tauri::async_runtime::JoinHandle<()>)>,
     lyrics_loading: bool,
     palette: PaletteTokens,
     palette_cache: HashMap<String, PaletteTokens>,
@@ -1520,16 +1533,33 @@ fn write_runtime_trace(msg: &str) {
 
 fn spawn_lyrics_lookup_task(app: AppHandle, state: SharedRuntime, identity: TrackIdentity) {
     let track_key = build_track_key(&identity);
-    tauri::async_runtime::spawn(async move {
+    let state_handle = state.clone();
+    let key_for_task = track_key.clone();
+    let handle = tauri::async_runtime::spawn(async move {
         let fetched = match LrclibProvider::new() {
             Ok(provider) => provider.fetch_lyrics(&identity, now_epoch_ms()).await.ok(),
             Err(_) => None,
-        }; 
+        };
 
         let batch = {
-            let mut guard = state.lock().await;
-            guard.lyrics_in_flight.remove(&track_key);
+            let mut guard = state_handle.lock().await;
+            guard.lyrics_in_flight.remove(&key_for_task);
+            if guard
+                .active_lyrics_abort
+                .as_ref()
+                .map(|(k, _)| k == &key_for_task)
+                .unwrap_or(false)
+            {
+                guard.active_lyrics_abort = None;
+            }
             guard.lyrics_loading = false;
+            let active_key = guard
+                .arbitrated
+                .selected
+                .as_ref()
+                .and_then(|s| s.identity.as_ref())
+                .map(build_track_key);
+
             if let Some(doc) = fetched {
                 write_runtime_trace(&format!(
                     "LYRICS track='{}' artists={:?} dur={:?} -> provider={} kind={:?} lines={}",
@@ -1541,22 +1571,31 @@ fn spawn_lyrics_lookup_task(app: AppHandle, state: SharedRuntime, identity: Trac
                     doc.lines.len()
                 ));
                 if doc.kind != LyricsSyncKind::Unavailable {
-                    insert_bounded_cache(&mut guard.lyrics_cache, track_key.clone(), doc.clone());
+                    guard.lyrics_negative_cache.remove(&key_for_task);
+                    insert_bounded_cache(&mut guard.lyrics_cache, key_for_task.clone(), doc.clone());
+                    if active_key.as_deref() == Some(&key_for_task) {
+                        guard.lyrics = Some(doc);
+                    }
+                } else {
+                    insert_bounded_cache(&mut guard.lyrics_negative_cache, key_for_task.clone(), Instant::now());
                 }
-                let active_key = guard
-                    .arbitrated
-                    .selected
-                    .as_ref()
-                    .and_then(|s| s.identity.as_ref())
-                    .map(build_track_key);
-                if active_key.as_deref() == Some(&track_key) {
-                    guard.lyrics = Some(doc);
-                }
+            } else {
+                insert_bounded_cache(&mut guard.lyrics_negative_cache, key_for_task.clone(), Instant::now());
             }
             collect_incremental_batch(&mut guard)
         };
         dispatch_incremental_batch(&app, batch);
     });
+
+    if let Ok(mut guard) = state.try_lock() {
+        if let Some((prev_key, prev_handle)) = guard.active_lyrics_abort.take() {
+            if prev_key != track_key {
+                prev_handle.abort();
+                guard.lyrics_in_flight.remove(&prev_key);
+            }
+        }
+        guard.active_lyrics_abort = Some((track_key, handle));
+    }
 }
 
 fn stable_uri_hash(s: &str) -> u64 {
@@ -1713,9 +1752,20 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
                     if let Some(cached_doc) = guard.lyrics_cache.get(&key).cloned() {
                         guard.lyrics = Some(cached_doc);
                         guard.lyrics_loading = false;
+                    } else if is_negatively_cached(&mut guard.lyrics_negative_cache, &key, Instant::now()) {
+                        guard.lyrics = None;
+                        guard.lyrics_loading = false;
                     } else if guard.preferences.remote_lyrics_enabled
                         && !guard.lyrics_in_flight.contains(&key)
                     {
+                        if let Some((prev_key, prev_handle)) = guard.active_lyrics_abort.take() {
+                            if prev_key != key {
+                                prev_handle.abort();
+                                guard.lyrics_in_flight.remove(&prev_key);
+                            } else {
+                                guard.active_lyrics_abort = Some((prev_key, prev_handle));
+                            }
+                        }
                         guard.lyrics = None;
                         guard.lyrics_loading = true;
                         guard.lyrics_in_flight.insert(key.clone());
@@ -1723,6 +1773,10 @@ async fn refresh_cycle(app: &AppHandle, state: &SharedRuntime) {
                     }
                 }
             } else {
+                if let Some((prev_key, prev_handle)) = guard.active_lyrics_abort.take() {
+                    prev_handle.abort();
+                    guard.lyrics_in_flight.remove(&prev_key);
+                }
                 guard.lyrics = None;
                 guard.lyrics_loading = false;
             }
@@ -2058,6 +2112,7 @@ async fn set_manual_lrc(
             Some("Imported local .lrc file".to_string()),
             now_epoch_ms(),
         );
+        guard.lyrics_negative_cache.remove(&track_key);
         insert_bounded_cache(&mut guard.lyrics_cache, track_key, doc.clone());
         guard.lyrics = Some(doc);
         guard.lyrics_loading = false;
@@ -2122,6 +2177,11 @@ async fn retry_lyrics_lookup(
             .ok_or_else(|| "No active track to look up".to_string())?;
         let key = build_track_key(&id);
         guard.lyrics_cache.remove(&key);
+        guard.lyrics_negative_cache.remove(&key);
+        if let Some((prev_key, prev_handle)) = guard.active_lyrics_abort.take() {
+            prev_handle.abort();
+            guard.lyrics_in_flight.remove(&prev_key);
+        }
         guard.lyrics_in_flight.insert(key);
         guard.lyrics = None;
         guard.lyrics_loading = true;
@@ -2345,7 +2405,9 @@ pub fn run() {
         timeline_anchor: None,
         lyrics: None,
         lyrics_cache: HashMap::new(),
+        lyrics_negative_cache: HashMap::new(),
         lyrics_in_flight: HashSet::new(),
+        active_lyrics_abort: None,
         lyrics_loading: false,
         palette: PaletteTokens::default(),
         palette_cache: HashMap::new(),
@@ -2535,7 +2597,9 @@ mod tests {
             timeline_anchor: None,
             lyrics: None,
             lyrics_cache: std::collections::HashMap::new(),
+            lyrics_negative_cache: std::collections::HashMap::new(),
             lyrics_in_flight: std::collections::HashSet::new(),
+            active_lyrics_abort: None,
             lyrics_loading: false,
             palette: aurora_core::PaletteTokens::default(),
             palette_cache: std::collections::HashMap::new(),
@@ -2584,5 +2648,15 @@ mod tests {
         assert!(third.session.is_none());
         assert!(third.lyrics.is_none());
         assert!(third.preferences.is_none());
+    }
+
+    #[test]
+    fn negative_lyrics_cache_respects_ttl_and_clears_on_manual_retry() {
+        let mut neg = std::collections::HashMap::new();
+        let now = std::time::Instant::now();
+        super::insert_bounded_cache(&mut neg, "artist::missing".to_string(), now);
+        assert!(super::is_negatively_cached(&mut neg, "artist::missing", now));
+        neg.remove("artist::missing");
+        assert!(!super::is_negatively_cached(&mut neg, "artist::missing", now));
     }
 }

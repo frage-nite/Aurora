@@ -20,32 +20,33 @@ pub fn clean_lookup_title(raw: &str) -> String {
     let mut s = raw.trim().to_string();
 
     for suffix in [
-        " - YouTube Music",
-        " - YouTube",
-        " | YouTube",
-        " • Spotify",
-        " - Spotify",
-        " | Vevo",
-        " - Vevo",
-        " (Official Audio)",
-        " (Official Video)",
-        " (Official Music Video)",
-        " (Official Lyric Video)",
-        " (Lyric Video)",
-        " (Lyrics)",
-        " (Audio)",
-        " (Visualizer)",
-        " (Official Visualizer)",
-        " (Acoustic)",
-        " (Acoustic Session)",
-        " (Live Session)",
-        " [Official Audio]",
-        " [Official Video]",
-        " [Official Music Video]",
-        " [Lyrics]",
-        " [Lyric Video]",
+        " - youtube music",
+        " - youtube",
+        " | youtube",
+        " • spotify",
+        " - spotify",
+        " | vevo",
+        " - vevo",
+        " (official audio)",
+        " (official video)",
+        " (official music video)",
+        " (official lyric video)",
+        " (lyric video)",
+        " (lyrics)",
+        " (audio)",
+        " (visualizer)",
+        " (official visualizer)",
+        " (acoustic)",
+        " (acoustic session)",
+        " (live session)",
+        " [official audio]",
+        " [official video]",
+        " [official music video]",
+        " [lyrics]",
+        " [lyric video]",
     ] {
-        if let Some(pos) = s.to_ascii_lowercase().find(&suffix.to_ascii_lowercase()) {
+        let lower = s.to_ascii_lowercase();
+        if let Some(pos) = lower.find(suffix) {
             s.replace_range(pos..pos + suffix.len(), "");
         }
     }
@@ -450,11 +451,19 @@ struct ScoredDoc {
 
 impl LrclibProvider {
     pub fn new() -> Result<Self, LyricsError> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(7))
-            .user_agent("Aurora/1.0.0 (https://github.com/aurora-companion/aurora)")
-            .build()
-            .map_err(|e| LyricsError::Network(e.to_string()))?;
+        static SHARED_CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> =
+            std::sync::OnceLock::new();
+        let client_res = SHARED_CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(7))
+                .user_agent("Aurora/1.0.0 (https://github.com/aurora-companion/aurora)")
+                .build()
+                .map_err(|e| e.to_string())
+        });
+        let client = client_res
+            .as_ref()
+            .cloned()
+            .map_err(|e| LyricsError::Network(e.clone()))?;
         Ok(Self {
             client,
             base_url: "https://lrclib.net".to_string(),

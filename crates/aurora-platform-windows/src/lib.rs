@@ -366,14 +366,20 @@ mod imp {
 
         let player_family = classify_player_family(&app_id, &app_name);
 
-        let revision_seed = format!(
-            "{app_id}|{status:?}|{position_ms}|{}",
-            identity.as_ref().map(|i| i.title.as_str()).unwrap_or("")
-        );
         let mut rev: u64 = 0xcbf29ce484222325;
-        for b in revision_seed.as_bytes() {
-            rev ^= *b as u64;
+        let mut fnv_mix = |bytes: &[u8]| {
+            for &b in bytes {
+                rev ^= b as u64;
+                rev = rev.wrapping_mul(0x100000001b3);
+            }
+            rev ^= b'|' as u64;
             rev = rev.wrapping_mul(0x100000001b3);
+        };
+        fnv_mix(app_id.as_bytes());
+        fnv_mix(&[status as u8]);
+        fnv_mix(&position_ms.to_le_bytes());
+        if let Some(id) = identity.as_ref() {
+            fnv_mix(id.title.as_bytes());
         }
 
         Some(MediaSessionSnapshot {
