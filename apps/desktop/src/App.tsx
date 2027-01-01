@@ -1,19 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Music,
-  Pin,
-} from "lucide-react";
-import { buildDemoDocument, STYLES_CATALOG } from "./data/stylesCatalog";
 import {
   AuroraAppState,
   AudioFeatures,
   LyricStyleId,
-  PaletteTokens,
   UserPreferences,
   isPlaybackPlaying,
 } from "./types/aurora";
@@ -24,13 +15,26 @@ import {
   estimatePositionMs,
   resolveAnchoredTargetMs,
 } from "./utils/wordSync";
-import { LyricStyleRenderer } from "./components/LyricStyleRenderer";
-import { ActivePopover, TopBarPopovers } from "./components/TopBarPopovers";
-import { StyleCardGrid } from "./components/StyleCardGrid";
-import { DesktopLyricsWindow } from "./components/DesktopLyricsWindow";
-import { BorderGlowWindow } from "./components/BorderGlowWindow";
-import { NowPlayingWindow } from "./components/NowPlayingWindow";
-import { getMatteNoiseDataUrl } from "./utils/matteTexture";
+import type { ActivePopover } from "./components/TopBarPopovers";
+
+const StudioView = React.lazy(() =>
+  import("./components/StudioView").then((m) => ({ default: m.StudioView }))
+);
+const DesktopLyricsWindow = React.lazy(() =>
+  import("./components/DesktopLyricsWindow").then((m) => ({
+    default: m.DesktopLyricsWindow,
+  }))
+);
+const BorderGlowWindow = React.lazy(() =>
+  import("./components/BorderGlowWindow").then((m) => ({
+    default: m.BorderGlowWindow,
+  }))
+);
+const NowPlayingWindow = React.lazy(() =>
+  import("./components/NowPlayingWindow").then((m) => ({
+    default: m.NowPlayingWindow,
+  }))
+);
 
 const DEFAULT_PREFS: UserPreferences = {
   lyricStyle: "ship",
@@ -123,94 +127,6 @@ function getWindowView(): "main" | "lyrics" | "border" | "now-playing" {
   return "main";
 }
 
-interface HeroLiveStageProps {
-  styleId: LyricStyleId;
-  doc: ReturnType<typeof buildDemoDocument>;
-  preferences: UserPreferences;
-  palette: PaletteTokens;
-  audioFeatures: AudioFeatures;
-  audioFeaturesRef?: React.RefObject<AudioFeatures | null>;
-  reducedMotion: boolean;
-}
-
-function isAutonomousCanvasStyle(_id: string): boolean {
-  // All 10 styles execute on isolated VSync monotonic clock stages with 0 App re-renders/frame
-  return true;
-}
-
-/**
- * Isolated native-vsync Hero preview stage wrapping all 10 styles identically to live playback.
- */
-const HeroLiveStage: React.FC<HeroLiveStageProps> = React.memo(
-  ({ styleId, doc, preferences, palette, audioFeatures, audioFeaturesRef, reducedMotion }) => {
-    const autonomousCanvas = isAutonomousCanvasStyle(styleId);
-
-    return (
-      <div className="hero-lyric-canvas">
-        <LyricStyleRenderer
-          styleId={styleId}
-          doc={doc}
-          positionMs={0}
-          preferences={preferences}
-          palette={palette}
-          audioFeatures={audioFeatures}
-          audioFeaturesRef={audioFeaturesRef}
-          mode="hero"
-          reducedMotion={reducedMotion}
-          autoPlayDemo={autonomousCanvas}
-        />
-      </div>
-    );
-  }
-);
-
-interface StyleCardGridLiveProps {
-  selectedStyle: LyricStyleId;
-  activeStyle: string;
-  pinnedStyles: string[];
-  preferences: UserPreferences;
-  palette: PaletteTokens;
-  audioFeatures: AudioFeatures;
-  reducedMotion: boolean;
-  onSelectPreview: (styleId: LyricStyleId) => void;
-  onUseStyle: (styleId: LyricStyleId) => void;
-  onTogglePin: (styleId: string) => void;
-}
-
-/**
- * Isolated container for the 5x2 grid cards. Cards stay calmly frozen at rest
- * and run native 60fps animations individually only while hovered or clicked.
- */
-const StyleCardGridLive: React.FC<StyleCardGridLiveProps> = React.memo(
-  ({
-    selectedStyle,
-    activeStyle,
-    pinnedStyles,
-    preferences,
-    palette,
-    audioFeatures,
-    reducedMotion,
-    onSelectPreview,
-    onUseStyle,
-    onTogglePin,
-  }) => {
-    return (
-      <StyleCardGrid
-        selectedStyle={selectedStyle}
-        activeStyle={activeStyle}
-        pinnedStyles={pinnedStyles}
-        preferences={preferences}
-        palette={palette}
-        audioFeatures={audioFeatures}
-        reducedMotion={reducedMotion}
-        onSelectPreview={onSelectPreview}
-        onUseStyle={onUseStyle}
-        onTogglePin={onTogglePin}
-      />
-    );
-  }
-);
-
 export const App: React.FC = () => {
   const view = getWindowView();
   const [appState, setAppState] = useState<AuroraAppState>(() => {
@@ -233,6 +149,15 @@ export const App: React.FC = () => {
   const [activePopover, setActivePopover] = useState<ActivePopover>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [livePositionMs, setLivePositionMs] = useState(0);
+  const [isDocumentHidden, setIsDocumentHidden] = useState<boolean>(
+    typeof document !== "undefined" ? document.hidden : false
+  );
+
+  useEffect(() => {
+    const onVis = () => setIsDocumentHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   const stateSyncPerfRef = useRef<number>(performance.now());
   const stateSyncEmittedMsRef = useRef<number>(0);
@@ -452,10 +377,11 @@ export const App: React.FC = () => {
   }, [syncClockAnchorFromSnap, view]);
 
   // Monotonic VSync ticker reserved only for the floating NowPlaying card (`now-playing` view);
-  // all 10 Studio Hero and Desktop Lyrics overlay styles run on isolated VSync PLL stages.
+  // pauses automatically when the document is hidden.
   useEffect(() => {
     if (
       view !== "now-playing" ||
+      isDocumentHidden ||
       appState.preferences.pauseAnimations ||
       appState.preferences.reducedMotionOverride
     ) {
@@ -492,6 +418,7 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [
     view,
+    isDocumentHidden,
     appState.preferences.pauseAnimations,
     appState.preferences.reducedMotionOverride,
   ]);
@@ -694,245 +621,67 @@ export const App: React.FC = () => {
     [updatePreferences]
   );
 
-  const heroStyleDef =
-    STYLES_CATALOG.find((s) => s.id === selectedStyle) ?? STYLES_CATALOG[0];
-  const heroDoc = useMemo(
-    () => buildDemoDocument(heroStyleDef.id),
-    [heroStyleDef.id]
-  );
-
-  // Route overlay views cleanly
+  // Route overlay views cleanly with per-window code-splitting
   if (view === "border") {
     return (
-      <BorderGlowWindow
-        appState={appState}
-        audioFeaturesRef={targetAudioRef}
-        onControlMedia={controlMedia}
-        onUpdatePrefs={updatePreferences}
-      />
+      <Suspense fallback={null}>
+        <BorderGlowWindow
+          appState={appState}
+          audioFeaturesRef={targetAudioRef}
+          onControlMedia={controlMedia}
+          onUpdatePrefs={updatePreferences}
+        />
+      </Suspense>
     );
   }
   if (view === "lyrics") {
     return (
-      <DesktopLyricsWindow
-        appState={appState}
-        positionMs={livePositionMs}
-        clockAnchorRef={liveClockAnchorRef}
-        audioFeaturesRef={targetAudioRef}
-      />
+      <Suspense fallback={null}>
+        <DesktopLyricsWindow
+          appState={appState}
+          positionMs={livePositionMs}
+          clockAnchorRef={liveClockAnchorRef}
+          audioFeaturesRef={targetAudioRef}
+        />
+      </Suspense>
     );
   }
   if (view === "now-playing") {
     return (
-      <NowPlayingWindow
-        appState={appState}
-        positionMs={livePositionMs}
-        onControlMedia={controlMedia}
-        onSeekMedia={seekMedia}
-      />
+      <Suspense fallback={null}>
+        <NowPlayingWindow
+          appState={appState}
+          positionMs={livePositionMs}
+          onControlMedia={controlMedia}
+          onSeekMedia={seekMedia}
+        />
+      </Suspense>
     );
   }
 
-  // Main Studio Control Window
-  const prefs = appState.preferences;
-  const heroIndex = STYLES_CATALOG.findIndex((s) => s.id === heroStyleDef.id);
-
-  const selectedSession = appState.arbitrated.selected;
-  const hasLiveLyrics = Boolean(
-    appState.lyrics &&
-    (appState.lyrics.lines.length > 0 || appState.lyrics.plainParagraphs.length > 0)
-  );
-
-  const isHeroActive = prefs.lyricStyle === heroStyleDef.id;
-  const isHeroPinned = prefs.pinnedStyles.includes(heroStyleDef.id);
-
-  const stepHero = (delta: number) => {
-    const nextIdx =
-      (heroIndex + delta + STYLES_CATALOG.length) % STYLES_CATALOG.length;
-    setSelectedStyle(STYLES_CATALOG[nextIdx].id);
-  };
-
-  const heroBg =
-    prefs.matchAlbumCover && appState.arbitrated.selected
-      ? `radial-gradient(circle at 82% 58%, ${appState.palette.glow}88 0%, transparent 46%), radial-gradient(circle at 34% 38%, ${appState.palette.secondary}ee 0%, ${appState.palette.primary}f2 60%, ${appState.palette.tertiary} 100%)`
-      : heroStyleDef.heroGradient;
-
-  const matteNoiseUrl = useMemo(() => getMatteNoiseDataUrl(), []);
-
   return (
-    <div
-      className={`aurora-studio-shell ${prefs.highContrast ? "high-contrast" : ""}`}
-      style={
-        matteNoiseUrl
-          ? ({ "--aurora-matte-url": `url("${matteNoiseUrl}")` } as React.CSSProperties)
-          : undefined
-      }
-    >
-      <div className="aurora-matte-finish-layer" aria-hidden="true" />
-      <TopBarPopovers
+    <Suspense fallback={null}>
+      <StudioView
+        appState={appState}
+        selectedStyle={selectedStyle}
+        setSelectedStyle={setSelectedStyle}
         activePopover={activePopover}
         setActivePopover={setActivePopover}
-        appState={appState}
+        toastMessage={toastMessage}
+        isHidden={isDocumentHidden}
+        targetAudioRef={targetAudioRef}
+        liveClockAnchorRef={liveClockAnchorRef}
         onUpdatePrefs={updatePreferences}
         onControlMedia={controlMedia}
         onSeekMedia={seekMedia}
-        clockAnchorRef={liveClockAnchorRef}
         onRefreshSessions={refreshSessions}
         onRetryLyrics={handleRetryLyrics}
         onImportLrc={handleImportLrc}
         onClearCache={handleClearCache}
         onExportDiagnostics={handleExportDiagnostics}
         onQuit={handleQuit}
+        onTogglePin={togglePinStyle}
       />
-
-      {/* Compositor or Fullscreen Notice */}
-      {appState.compositor.advisoryNote && (
-        <div className="advisory-banner">{appState.compositor.advisoryNote}</div>
-      )}
-      {appState.fullscreenPaused && (
-        <div className="advisory-banner">
-          Overlays paused automatically while a fullscreen app is focused
-        </div>
-      )}
-
-      <main className="studio-scroll-content">
-        {/* Full-Bleed Hero Stage Carousel */}
-        <section
-          className="hero-stage-card"
-          style={{ background: heroBg }}
-          aria-label="Featured Lyric Style Preview"
-        >
-          <div className="film-grain-overlay" aria-hidden="true" />
-          <div className="hero-bottom-fade" aria-hidden="true" />
-
-          {/* Subtle reactive inner rim preview if Border Lighting is enabled */}
-          {prefs.borderEnabled && (
-            <div
-              className="hero-border-preview-rim"
-              style={{
-                boxShadow: `inset 0 0 ${Math.round(prefs.borderThickness * 2.2)}px ${prefs.borderAutoColors ? appState.palette.glow : prefs.borderColor1
-                  }66`,
-              }}
-            />
-          )}
-
-          {/* Carousel Prev / Next Arrows */}
-          <button
-            type="button"
-            className="hero-arrow-btn left"
-            onClick={() => stepHero(-1)}
-            aria-label="Previous lyric style"
-          >
-            <ChevronLeft size={28} strokeWidth={1.35} />
-          </button>
-
-          <button
-            type="button"
-            className="hero-arrow-btn right"
-            onClick={() => stepHero(1)}
-            aria-label="Next lyric style"
-          >
-            <ChevronRight size={28} strokeWidth={1.35} />
-          </button>
-
-          {/* Center Kinetic Stage (isolated 60fps RAF) */}
-          <HeroLiveStage
-            styleId={heroStyleDef.id}
-            doc={heroDoc}
-            preferences={prefs}
-            palette={appState.palette}
-            audioFeatures={appState.audioFeatures}
-            audioFeaturesRef={targetAudioRef}
-            reducedMotion={prefs.pauseAnimations || prefs.reducedMotionOverride}
-          />
-
-          {/* Left-Anchored Style Metadata + CTA Pill Row */}
-          <div className="hero-bottom-overlay">
-            <div className="hero-meta-left">
-              <div className="hero-badges">
-                <span className="hero-cat-pill">{heroStyleDef.category}</span>
-                {selectedSession?.identity ? (
-                  <span className="hero-track-pill">
-                    <Music size={11} />
-                    {selectedSession.identity.title}
-                    {appState.lyrics?.attribution
-                      ? ` · ${appState.lyrics.provider}`
-                      : appState.lyricsLoading
-                        ? " · Searching lyrics..."
-                        : !hasLiveLyrics
-                          ? " · No synced match"
-                          : " · Live on display"}
-                  </span>
-                ) : null}
-                {selectedSession && !hasLiveLyrics && !appState.lyricsLoading && (
-                  <button
-                    type="button"
-                    className="hero-retry-pill"
-                    onClick={handleRetryLyrics}
-                  >
-                    Retry LRCLIB
-                  </button>
-                )}
-              </div>
-              <h1 className="hero-style-title">{heroStyleDef.name}</h1>
-              <p className="hero-style-desc">{heroStyleDef.description}</p>
-
-              <div className="hero-actions-row">
-                <button
-                  type="button"
-                  className={`hero-use-btn ${isHeroActive ? "is-active" : ""}`}
-                  onClick={() =>
-                    void updatePreferences({ lyricStyle: heroStyleDef.id })
-                  }
-                >
-                  {isHeroActive && <Check size={15} strokeWidth={2.6} />}
-                  <span>{isHeroActive ? "Selected" : "Use Style"}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`hero-pin-btn ${isHeroPinned ? "is-pinned" : ""}`}
-                  onClick={() => togglePinStyle(heroStyleDef.id)}
-                  title={isHeroPinned ? "Unpin style" : "Pin style"}
-                >
-                  <Pin size={16} strokeWidth={1.75} />
-                </button>
-              </div>
-            </div>
-
-            {/* 10 Carousel Pagination Dots */}
-            <div className="hero-dots" role="tablist" aria-label="Style pagination">
-              {STYLES_CATALOG.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={s.id === heroStyleDef.id}
-                  className={`hero-dot ${s.id === heroStyleDef.id ? "is-current" : ""}`}
-                  onClick={() => setSelectedStyle(s.id)}
-                  title={s.name}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 5x2 All Styles Grid (isolated throttled ticker) */}
-        <StyleCardGridLive
-          selectedStyle={selectedStyle}
-          activeStyle={prefs.lyricStyle}
-          pinnedStyles={prefs.pinnedStyles}
-          preferences={prefs}
-          palette={appState.palette}
-          audioFeatures={appState.audioFeatures}
-          reducedMotion={prefs.pauseAnimations || prefs.reducedMotionOverride}
-          onSelectPreview={setSelectedStyle}
-          onUseStyle={(id) => void updatePreferences({ lyricStyle: id })}
-          onTogglePin={togglePinStyle}
-        />
-      </main>
-
-      {toastMessage && <div className="studio-toast">{toastMessage}</div>}
-    </div>
+    </Suspense>
   );
 };

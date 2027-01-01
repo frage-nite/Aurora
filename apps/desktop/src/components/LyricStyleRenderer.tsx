@@ -150,7 +150,7 @@ function renderLineWordsList(words: TimedWord[]): string {
   return words.map((w) => w.text).join(" ");
 }
 
-export const LyricStyleRenderer: React.FC<RendererProps> = ({
+export const LyricStyleRenderer: React.FC<RendererProps> = React.memo(({
   styleId,
   doc,
   positionMs,
@@ -474,4 +474,4 @@ export const LyricStyleRenderer: React.FC<RendererProps> = ({
       renderFrame={renderLegacyFrame}
     />
   );
-};
+});

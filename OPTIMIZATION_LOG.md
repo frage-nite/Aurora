@@ -330,3 +330,44 @@ flowchart TB
 
 ### Remaining Issues (for Phase 6+)
 - Frontend view-level code-splitting (`React.lazy` by `?view=`), WebGL card context optimization (`GlyphDrumStage`), and bundled PNG asset optimization.
+
+---
+
+## Phase 6 — React & Frontend Optimization
+
+### Problems Identified
+1. **Monolithic Single-Chunk JS Bundle Loaded by All 4 WebViews**: `App.tsx` statically imported `StudioView` (`TopBarPopovers`, `StyleCardGrid`), `DesktopLyricsWindow`, `BorderGlowWindow`, `NowPlayingWindow`, and `LyricStyleRenderer` into a single `469.48 kB` (`146.08 kB` gzip) `index-*.js` parsed by every WebView2 window.
+2. **Hidden-Window RAF Activity**: `now-playing` and Studio `HeroLiveStage` / `StyleCardGrid` continued running animation loops when `document.hidden` was true.
+3. **Unnecessary Per-Render Object & Callback Allocations**: `StyleCardGrid` recreated 10 `{ ...preferences, lyricStyle }` objects on every hover/click render, and `App.tsx` passed inline `onUseStyle` callbacks breaking `React.memo` on `StyleCardGrid`.
+
+### Files Modified
+- `apps/desktop/src/components/StudioView.tsx` (new)
+- `apps/desktop/src/App.tsx`
+- `apps/desktop/src/components/StyleCardGrid.tsx`
+- `apps/desktop/src/components/LyricStyleRenderer.tsx`
+
+### Changes Implemented
+1. **Per-Window View Code-Splitting** (`App.tsx`, `StudioView.tsx`):
+   - Extracted the Studio UI into `StudioView.tsx` and lazy-loaded `StudioView`, `DesktopLyricsWindow`, `BorderGlowWindow`, and `NowPlayingWindow` via `React.lazy` + `Suspense` so each WebView2 window downloads and parses only its required chunks.
+2. **Hidden-Window RAF Pause** (`App.tsx`, `StudioView.tsx`):
+   - Added `visibilitychange` tracking (`isDocumentHidden`) to pause `now-playing` clock RAF and Studio hero/card animations while `document.hidden` is true.
+3. **Memoization & Stable References** (`StyleCardGrid.tsx`, `LyricStyleRenderer.tsx`, `StudioView.tsx`):
+   - Memoized `cardPrefsById` in `StyleCardGrid`, stabilized `stepHero` and `handleUseStyle` with `useCallback` in `StudioView`, and wrapped `LyricStyleRenderer` in `React.memo`.
+
+### Before-and-After Measurements
+| Metric | Phase 5 Baseline | Phase 6 Result |
+| :--- | :--- | :--- |
+| Frontend tests (`vitest run`) | 56 / 56 passed | **56 / 56 passed** |
+| Shared base bundle (`index-*.js`) | 469.48 kB (146.08 kB gzip) | **241.90 kB (76.21 kB gzip)** (**-48.5%**) |
+| `NowPlayingWindow` total JS loaded | 469.48 kB | **248.40 kB** (`index` + `NowPlayingWindow` 3.16 kB + `AnimatedPlayIcon` 3.34 kB, **-47.1%**) |
+| `BorderGlowWindow` total JS loaded | 469.48 kB | **291.22 kB** (`index` + `BorderGlowWindow` 19.21 kB + `CornerBloomOverlay` 11.49 kB + `borderColors` 14.79 kB + `AnimatedPlayIcon` 3.34 kB + `RenderErrorBoundary` 0.49 kB, **-38.0%**) |
+| `DesktopLyricsWindow` total JS loaded | 469.48 kB | **384.99 kB** (`index` + `DesktopLyricsWindow` 2.23 kB + `LyricStyleRenderer` 140.37 kB + `RenderErrorBoundary` 0.49 kB, **-18.0%**) |
+| Installed binary (`Aurora.exe`) | 11,906,560 bytes | **11,919,360 bytes** (SHA-256 `4C385A25841D520DD2E4878B1042E3723AD27A16D5FB7B68926EB8586BFD47FF`) |
+
+### Tests Performed
+- `npm test` (`vitest run`): **12 files, 56/56 passed** (1.95s).
+- `tsc --noEmit && vite build`: Passed cleanly (zero TypeScript errors).
+- `npm run tauri build -- --target x86_64-pc-windows-gnu`: Release build succeeded and installed to `Aurora.exe`.
+
+### Remaining Issues (for Phase 7+)
+- WebGL card context optimization (`GlyphDrumStage` on frozen cards) and bundled PNG asset optimization (`bloom_corner_bl.png`, cassette PNGs).

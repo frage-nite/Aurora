@@ -48,6 +48,14 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
     return map;
   }, []);
 
+  const cardPrefsById = useMemo(() => {
+    const map = new Map<LyricStyleId, UserPreferences>();
+    for (const style of STYLES_CATALOG) {
+      map.set(style.id, { ...preferences, lyricStyle: style.id });
+    }
+    return map;
+  }, [preferences]);
+
   return (
     <section className="all-styles-section" aria-label="All lyric styles">
       <div className="all-styles-header">
@@ -120,7 +128,7 @@ export const StyleCardGrid: React.FC<StyleCardGridProps> = React.memo(({
                     styleId={style.id}
                     doc={cardDoc}
                     positionMs={CARD_STATIC_POS_MS}
-                    preferences={{ ...preferences, lyricStyle: style.id }}
+                    preferences={cardPrefsById.get(style.id) ?? preferences}
                     palette={palette}
                     audioFeatures={audioFeatures}
                     mode="card"
